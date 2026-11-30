@@ -49,6 +49,18 @@ def test_linha_separa_campos_pra_consulta():
     assert row["payload"]["custom"] == ""
 
 
+def test_telefone_do_ipn_generic_1_6():
+    # IPN 1.6 real (SQZRJ7MV): sem phone_no, telefone em billing/address_phone_no
+    body = urlencode({
+        "order_id": "SQZRJ7MV",
+        "address_mobile_no": "",
+        "address_phone_no": "+491776902047",
+        "billing_phone_no": "+491776902047",
+        "buyer_address_phone_no": "+491776902047",
+    }).encode("utf-8")
+    assert sales_bound_queue_row(body, _CT)["phone"] == "+491776902047"
+
+
 def test_linha_com_json():
     row = sales_bound_queue_row(b'{"order_id": "J1", "buyer_email": "a@b.com"}', "application/json")
     assert row["order_id"] == "J1"

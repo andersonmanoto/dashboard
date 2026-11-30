@@ -515,7 +515,17 @@ def sales_bound_queue_row(raw_body: bytes, content_type: str | None) -> dict:
         "payload": payload,
         "order_id": campo("order_id"),
         "email": campo("email", "buyer_email"),
-        "phone": campo("phone_no", "buyer_phone_no"),
+        "phone": campo(
+            "phone_no",
+            "buyer_phone_no",
+            # IPN Generic 1.6 (SalesBound) manda o telefone nestes:
+            "billing_phone_no",
+            "address_phone_no",
+            "buyer_address_phone_no",
+            "billing_mobile_no",
+            "address_mobile_no",
+            "buyer_address_mobile_no",
+        ),
         "event": campo("event"),
         "product_id": campo("product_id"),
     }
