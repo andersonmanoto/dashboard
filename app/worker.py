@@ -171,21 +171,25 @@ async def cron_sync_slicktext_approved(ctx):
     )
 
 
-async def cron_send_zapier_webhooks(ctx):
+async def cron_send_nuyu_leads(ctx):
     """
-    Lê a fila zapier_webhook_queue (leads de neworder/abandon já montados
-    pelo EventProcessor) e faz o POST de verdade pro Zapier. Mantém o
+    Lê a fila nuyu_lead_queue (leads de neworder/abandon já montados
+    pelo EventProcessor) e faz o POST de verdade pra Nuyu (webhook do Zapier que repassa
+    pra Nuyu). Mantém o
     caminho do webhook/carrinho rápido -- a chamada HTTP externa acontece
     só aqui, isolada, com retry via reprocessamento no próximo tick.
     """
     db_repo: DatabaseRepository = ctx["db_repo"]
     settings = get_settings()
 
-    if not settings.zapier_webhook_url:
+    pending = await asyncio.to_thread(db_repo.fetch_pending_nuyu_leads, limit=50)
+    if not pending:
         return
 
-    pending = await asyncio.to_thread(db_repo.fetch_pending_zapier_webhooks, limit=50)
-    if not pending:
+    if not settings.nuyu_webhook_url:
+        logger.warning(
+            f"NUYU_WEBHOOK_URL vazio: {len(pending)} lead(s) parado(s) na nuyu_lead_queue."
+        )
         return
 
     async with httpx.AsyncClient(timeout=15.0) as client:
@@ -194,36 +198,36 @@ async def cron_send_zapier_webhooks(ctx):
             attempts = row.get("attempts", 0)
             try:
                 response = await client.post(
-                    settings.zapier_webhook_url, json=row["payload"]
+                    settings.nuyu_webhook_url, json=row["payload"]
                 )
                 if response.status_code == 200:
-                    await asyncio.to_thread(db_repo.mark_zapier_webhook_sent, queue_id)
+                    await asyncio.to_thread(db_repo.mark_nuyu_lead_sent, queue_id)
                     payload = row.get("payload") or {}
                     logger.info(
-                        f"Lead enviado ao Zapier | lead_type={payload.get('lead_type')} "
+                        f"Lead enviado à Nuyu | lead_type={payload.get('lead_type')} "
                         f"| order_id={payload.get('order_id') or 'N/A'} "
                         f"| email={payload.get('email')} | queue_id={queue_id}"
                     )
                 else:
                     error = f"HTTP {response.status_code}: {response.text[:200]}"
-                    logger.warning(f"Zapier recusou webhook {queue_id}: {error}")
+                    logger.warning(f"Nuyu (Zapier) recusou o lead {queue_id}: {error}")
                     await asyncio.to_thread(
-                        db_repo.mark_zapier_webhook_failed, queue_id, attempts, error
+                        db_repo.mark_nuyu_lead_failed, queue_id, attempts, error
                     )
             except httpx.RequestError as exc:
-                logger.warning(f"Erro de rede ao enviar webhook Zapier {queue_id}: {exc}")
+                logger.warning(f"Erro de rede ao enviar lead da Nuyu {queue_id}: {exc}")
                 await asyncio.to_thread(
-                    db_repo.mark_zapier_webhook_failed, queue_id, attempts, str(exc)
+                    db_repo.mark_nuyu_lead_failed, queue_id, attempts, str(exc)
                 )
 
-    logger.info(f"{len(pending)} lead(s) processado(s) pro Zapier.")
+    logger.info(f"{len(pending)} lead(s) processado(s) pra Nuyu.")
 
 
 async def cron_send_redtrack_conversions(ctx):
     """
     Lê a fila redtrack_conversion_queue (Purchases já montados pelo
-    EventProcessor) e faz o POST /conversions no RedTrack. Mesmo esquema do
-    Zapier: o caminho do webhook só insere na fila, a chamada externa
+    EventProcessor) e faz o POST /conversions no RedTrack. Mesmo esquema da
+    Nuyu: o caminho do webhook só insere na fila, a chamada externa
     acontece só aqui, com retry no próximo tick (até 5 tentativas -> failed).
     """
     db_repo: DatabaseRepository = ctx["db_repo"]
@@ -304,7 +308,7 @@ async def cron_send_aweber_leads(ctx):
     """
     Lê a fila aweber_lead_queue (leads de venda/abandono de todas as redes já
     montados pelo EventProcessor) e faz o POST /subscribers no AWeber.
-    Mesmo esquema do Zapier, com retry no próximo tick (até 5 -> failed).
+    Mesmo esquema da Nuyu, com retry no próximo tick (até 5 -> failed).
     Problema de OAuth (sem token, refresh recusado) não conta tentativa: os
     leads ficam pending até o token ser corrigido.
     """
@@ -469,7 +473,7 @@ class WorkerSettings:
     cron_jobs = [
         cron(cron_sync_slicktext_approved, minute={0, 15, 30, 45}, timeout=35),
         cron(
-            cron_send_zapier_webhooks,
+            cron_send_nuyu_leads,
             minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
             timeout=60,
         ),

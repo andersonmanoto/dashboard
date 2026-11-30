@@ -76,7 +76,7 @@ async def main() -> None:
     processor = EventProcessor(
         db_repo,
         slack_service=None,
-        zapier_webhook_enabled=False,
+        nuyu_lead_enabled=False,
         redtrack_send_from=settings.redtrack_conversions_send_from,
         redtrack_excluded_product_ids=settings.redtrack_conversions_excluded_product_id_set,
         redtrack_networks=settings.redtrack_conversions_network_set,

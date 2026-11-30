@@ -209,7 +209,7 @@ class FakeDB:
 
 def test_abandono_vai_pra_lista_de_carrinho_do_produto():
     db = FakeDB(lists={SODAHORSE_ID: SODAHORSE_LISTS})
-    processor = EventProcessor(db, zapier_webhook_enabled=False, aweber_enabled=True)
+    processor = EventProcessor(db, nuyu_lead_enabled=False, aweber_enabled=True)
     assert asyncio.run(processor.process_pagamerican_abandon_cart(ABANDON_BODY))
     assert db.leads == [
         (
@@ -231,7 +231,7 @@ def test_abandono_vai_pra_lista_de_carrinho_do_produto():
 
 def test_abandono_buygoods_vai_pra_lista_de_carrinho_do_produto():
     db = FakeDB(lists={SODAHORSE_ID: SODAHORSE_LISTS})
-    processor = EventProcessor(db, zapier_webhook_enabled=False, aweber_enabled=True)
+    processor = EventProcessor(db, nuyu_lead_enabled=False, aweber_enabled=True)
     assert asyncio.run(processor.process_buygoods_abandon_cart(BUYGOODS_ABANDON))
     # checkout buscado com o account_id da BuyGoods
     assert db.checkout_lookups == [("sohp_front_6b_fnn1", "13582")]
@@ -255,7 +255,7 @@ def test_abandono_buygoods_vai_pra_lista_de_carrinho_do_produto():
 
 def test_abandono_digistore24_vai_pra_lista_de_carrinho_do_produto():
     db = FakeDB(lists={SODAHORSE_ID: SODAHORSE_LISTS})
-    processor = EventProcessor(db, zapier_webhook_enabled=False, aweber_enabled=True)
+    processor = EventProcessor(db, nuyu_lead_enabled=False, aweber_enabled=True)
     assert asyncio.run(processor.process_digistore24_abandon_cart(DIGISTORE_ABANDON))
     assert db.leads == [
         (
@@ -276,14 +276,14 @@ def test_abandono_digistore24_vai_pra_lista_de_carrinho_do_produto():
 
 def test_abandono_digistore24_nao_enfileira_com_aweber_desligado():
     db = FakeDB(lists={SODAHORSE_ID: SODAHORSE_LISTS})
-    processor = EventProcessor(db, zapier_webhook_enabled=False, aweber_enabled=False)
+    processor = EventProcessor(db, nuyu_lead_enabled=False, aweber_enabled=False)
     assert asyncio.run(processor.process_digistore24_abandon_cart(DIGISTORE_ABANDON))
     assert db.leads == []
 
 
 def test_carrinho_de_codename_desconhecido_salva_sem_produto():
     db = FakeDB(lists={SODAHORSE_ID: SODAHORSE_LISTS})
-    processor = EventProcessor(db, zapier_webhook_enabled=False, aweber_enabled=True)
+    processor = EventProcessor(db, nuyu_lead_enabled=False, aweber_enabled=True)
     body = {**BUYGOODS_ABANDON, "product_codename": "nao_cadastrado"}
     assert asyncio.run(processor.process_buygoods_abandon_cart(body))
     assert "product_id" not in db.carts[0]
@@ -313,7 +313,7 @@ def test_venda_vai_pra_lista_new_order_do_produto():
 
 def test_produto_sem_listas_nao_enfileira():
     db = FakeDB(lists={})
-    processor = EventProcessor(db, zapier_webhook_enabled=False, aweber_enabled=True)
+    processor = EventProcessor(db, nuyu_lead_enabled=False, aweber_enabled=True)
     asyncio.run(processor.process_pagamerican_abandon_cart(ABANDON_BODY))
     asyncio.run(processor.process_buygoods_abandon_cart(BUYGOODS_ABANDON))
     processor._enqueue_aweber_lead(
@@ -324,7 +324,7 @@ def test_produto_sem_listas_nao_enfileira():
 
 def test_abandono_nao_enfileira_com_aweber_desligado():
     db = FakeDB(lists={SODAHORSE_ID: SODAHORSE_LISTS})
-    processor = EventProcessor(db, zapier_webhook_enabled=False)
+    processor = EventProcessor(db, nuyu_lead_enabled=False)
     asyncio.run(processor.process_pagamerican_abandon_cart(ABANDON_BODY))
     asyncio.run(processor.process_buygoods_abandon_cart(BUYGOODS_ABANDON))
     assert db.leads == []

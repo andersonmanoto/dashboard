@@ -335,7 +335,7 @@ async def run_retro_background(file_path: str, db_repo: DatabaseRepository):
         from services.event_processor import EventProcessor
 
         processor = EventProcessor(
-            db_repo, slack_service=None, zapier_webhook_enabled=False
+            db_repo, slack_service=None, nuyu_lead_enabled=False
         )
         retro = SpreadsheetRetro(processor)
 

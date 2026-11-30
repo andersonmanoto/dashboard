@@ -1,3 +1,8 @@
+"""
+Monta o JSON dos leads (novos pedidos e carrinhos abandonados) que vão pra
+Nuyu. O envio não é direto: o worker faz POST num webhook do Zapier
+(settings.nuyu_webhook_url) e o Zap repassa pra Nuyu.
+"""
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -36,7 +41,7 @@ def _order_date_now() -> str:
 def build_order_payload(event: NormalizedEvent, product_name: Optional[str] = None) -> dict:
     """
     Monta o JSON de um novo pedido (lead_type=neworder) no formato exigido
-    pelo Zapier. Uma linha de `events` (neworder) = um POST -- inclusive
+    pela Nuyu. Uma linha de `events` (neworder) = um POST -- inclusive
     upsells/orderbumps da mesma compra saem como leads separados, cada um
     com seu próprio order_id.
 
@@ -77,7 +82,7 @@ def build_order_payload(event: NormalizedEvent, product_name: Optional[str] = No
 def build_abandoned_cart_payload(cart_data: dict, product_name: Optional[str] = None) -> dict:
     """
     Monta o JSON de um carrinho abandonado (lead_type=abandon) no mesmo
-    formato do Zapier. Não existe pedido ainda, então order_id/order_total
+    formato da Nuyu. Não existe pedido ainda, então order_id/order_total
     vão vazios e order_date é o momento do abandono.
 
     `product_name` é o nome canônico (products.name, resolvido pelo

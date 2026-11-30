@@ -354,7 +354,7 @@ class DatabaseRepository:
     def get_product_name(self, product_id) -> Optional[str]:
         """
         Resolve o nome oficial do produto (products.name) a partir do
-        product_id. Usado pro lead do Zapier, que precisa do nome canônico
+        product_id. Usado pro lead da Nuyu, que precisa do nome canônico
         do produto, não do nome/variante que a rede manda no payload.
         """
         if not product_id:
@@ -675,12 +675,12 @@ class DatabaseRepository:
                 return None
         return None
 
-    def enqueue_zapier_webhook(
+    def enqueue_nuyu_lead(
         self, payload: dict, max_retries: int = 3
     ) -> Optional[dict]:
         """
-        Insere o JSON (já pronto pro formato do Zapier) na fila
-        zapier_webhook_queue. O envio HTTP de verdade é feito depois, pelo
+        Insere o JSON (já pronto pro formato da Nuyu) na fila
+        nuyu_lead_queue. O envio HTTP de verdade é feito depois, pelo
         cron (worker.py) -- aqui é só um insert, pra não travar o
         processamento do webhook/carrinho.
 
@@ -690,32 +690,32 @@ class DatabaseRepository:
         for attempt in range(1, max_retries + 1):
             try:
                 response = (
-                    self.client.table("zapier_webhook_queue").insert(row).execute()
+                    self.client.table("nuyu_lead_queue").insert(row).execute()
                 )
                 return response.data[0] if response.data else None
             except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError) as exc:
                 if attempt == max_retries:
                     logger.error(
-                        f"Erro ao enfileirar webhook Zapier: esgotou {max_retries} "
+                        f"Erro ao enfileirar lead da Nuyu: esgotou {max_retries} "
                         f"tentativas ({type(exc).__name__}): {exc}"
                     )
                     return None
                 wait = 2**attempt
                 logger.warning(
-                    f"Erro ao enfileirar webhook Zapier: tentativa {attempt}/"
+                    f"Erro ao enfileirar lead da Nuyu: tentativa {attempt}/"
                     f"{max_retries} falhou ({type(exc).__name__}). "
                     f"Retentando em {wait}s..."
                 )
                 time.sleep(wait)
             except Exception as e:
-                logger.error(f"Erro ao enfileirar webhook Zapier: {e}")
+                logger.error(f"Erro ao enfileirar lead da Nuyu: {e}")
                 return None
         return None
 
-    def fetch_pending_zapier_webhooks(self, limit: int = 50) -> list[dict]:
+    def fetch_pending_nuyu_leads(self, limit: int = 50) -> list[dict]:
         try:
             response = (
-                self.client.table("zapier_webhook_queue")
+                self.client.table("nuyu_lead_queue")
                 .select("id, payload, attempts")
                 .eq("status", "pending")
                 .order("created_at")
@@ -724,29 +724,29 @@ class DatabaseRepository:
             )
             return response.data or []
         except Exception as e:
-            logger.error(f"Erro ao buscar fila de webhooks Zapier: {e}")
+            logger.error(f"Erro ao buscar fila de leads da Nuyu: {e}")
             return []
 
-    def mark_zapier_webhook_sent(self, queue_id: str) -> None:
+    def mark_nuyu_lead_sent(self, queue_id: str) -> None:
         try:
             now = datetime.now(timezone.utc).isoformat()
             (
-                self.client.table("zapier_webhook_queue")
+                self.client.table("nuyu_lead_queue")
                 .update({"status": "sent", "sent_at": now, "updated_at": now})
                 .eq("id", queue_id)
                 .execute()
             )
         except Exception as e:
-            logger.error(f"Erro ao marcar webhook Zapier {queue_id} como enviado: {e}")
+            logger.error(f"Erro ao marcar lead da Nuyu {queue_id} como enviado: {e}")
 
-    def mark_zapier_webhook_failed(
+    def mark_nuyu_lead_failed(
         self, queue_id: str, attempts: int, error: str, max_attempts: int = 5
     ) -> None:
         try:
             new_attempts = attempts + 1
             status = "failed" if new_attempts >= max_attempts else "pending"
             (
-                self.client.table("zapier_webhook_queue")
+                self.client.table("nuyu_lead_queue")
                 .update(
                     {
                         "status": status,
@@ -759,7 +759,7 @@ class DatabaseRepository:
                 .execute()
             )
         except Exception as e:
-            logger.error(f"Erro ao marcar webhook Zapier {queue_id} como falho: {e}")
+            logger.error(f"Erro ao marcar lead da Nuyu {queue_id} como falho: {e}")
 
     def get_aweber_list_ids(self, product_id) -> Optional[dict]:
         """
@@ -867,7 +867,7 @@ class DatabaseRepository:
         abandoned_cart_id / event_id: origem do lead (FK pra abandoned_carts
         no abandono, pra events na venda).
 
-        Mesmo padrão de retry de enqueue_zapier_webhook.
+        Mesmo padrão de retry de enqueue_nuyu_lead.
         """
         row = {
             "lead_type": lead_type,

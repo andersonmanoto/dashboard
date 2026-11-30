@@ -368,7 +368,7 @@ async def webhook_digistore24_abandon(
     Sempre grava o payload cru na webhook_inbox com status 'abandon_captured'
     (fora do 'pending', então o reprocess_inbox não pega). Só o que tem
     order_id "CART-<n>" é carrinho abandonado (o `event` vem vazio) -- esse
-    vai pra abandoned_carts + Zapier + SlickText; o resto (ex: custom form)
+    vai pra abandoned_carts + Nuyu + SlickText; o resto (ex: custom form)
     fica só na inbox. Não pode cair no /digistore24 de vendas: o normalizer
     assume NEWORDER pra tipo desconhecido e criaria venda falsa na events.
 

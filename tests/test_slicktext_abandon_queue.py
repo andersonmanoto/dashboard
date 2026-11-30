@@ -44,7 +44,7 @@ class FakeDB:
 
 
 def _processor(db, **kw):
-    return EventProcessor(db, zapier_webhook_enabled=False, **kw)
+    return EventProcessor(db, nuyu_lead_enabled=False, **kw)
 
 
 def test_abandono_buygoods_vai_pra_fila_com_id_do_carrinho():

@@ -138,8 +138,10 @@ class Settings(BaseSettings):
     autopages_supabase_url: str = ""
     autopages_supabase_service_role: str = ""
 
-    # Zapier (leads: novos pedidos e carrinhos abandonados)
-    zapier_webhook_url: str = ""
+    # Nuyu (leads: novos pedidos e carrinhos abandonados). A GNT não fala com a
+    # Nuyu direto: a URL é um webhook "Catch Hook" do Zapier, e o Zap repassa
+    # o lead pra Nuyu. Fila: nuyu_lead_queue.
+    nuyu_webhook_url: str = ""
 
     # AWeber (leads da PagAmerican, da BuyGoods e da DigiStore24: vendas e
     # carrinhos abandonados). Os tokens OAuth ficam na tabela aweber_oauth_tokens, não

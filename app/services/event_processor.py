@@ -19,7 +19,7 @@ from services.redtrack_conversion_service import (
     build_conversion_row,
     is_new_sale,
 )
-from services.zapier_service import build_abandoned_cart_payload, build_order_payload
+from services.nuyu_service import build_abandoned_cart_payload, build_order_payload
 from utils.date_utils import parse_date
 from utils.formatters import safe_float
 
@@ -39,7 +39,7 @@ class EventProcessor:
         self,
         db_repo: DatabaseRepository,
         slack_service: Optional[SlackService] = None,
-        zapier_webhook_enabled: bool = True,
+        nuyu_lead_enabled: bool = True,
         redtrack_send_from: Optional[str] = None,
         redtrack_excluded_product_ids: Optional[frozenset[str]] = None,
         redtrack_networks: Optional[frozenset[str]] = None,
@@ -53,8 +53,8 @@ class EventProcessor:
             db_repo (DatabaseRepository): Repositório para persistência.
             slack_service (Optional[SlackService]): Serviço de notificações (pode ser
                 None em scripts de importação retroativa).
-            zapier_webhook_enabled (bool): Se True, enfileira neworder/abandon pro
-                Zapier. Scripts de backfill/retro devem passar False -- eles
+            nuyu_lead_enabled (bool): Se True, enfileira neworder/abandon pra
+                Nuyu. Scripts de backfill/retro devem passar False -- eles
                 reprocessam eventos antigos, e o lead já foi (ou deveria ter sido)
                 enviado quando o evento aconteceu de verdade.
             redtrack_send_from (Optional[str]): Data de corte (YYYY-MM-DD) pra
@@ -75,7 +75,7 @@ class EventProcessor:
         """
         self.db = db_repo
         self.slack = slack_service
-        self.zapier_webhook_enabled = zapier_webhook_enabled
+        self.nuyu_lead_enabled = nuyu_lead_enabled
         self.redtrack_send_from = redtrack_send_from or None
         self.redtrack_excluded_product_ids = redtrack_excluded_product_ids or frozenset()
         self.redtrack_networks = (
@@ -86,22 +86,22 @@ class EventProcessor:
         self.aweber_enabled = aweber_enabled
         self.slicktext_abandon_enabled = slicktext_abandon_enabled
 
-    def _enqueue_zapier_webhook(self, payload: dict, context: str) -> None:
+    def _enqueue_nuyu_lead(self, payload: dict, context: str) -> None:
         """
-        Enfileira o lead pro Zapier. Nunca deixa uma falha aqui derrubar o
+        Enfileira o lead pra Nuyu. Nunca deixa uma falha aqui derrubar o
         processamento do evento/carrinho -- é um efeito colateral opcional.
         """
         try:
-            result = self.db.enqueue_zapier_webhook(payload)
+            result = self.db.enqueue_nuyu_lead(payload)
             if result:
                 logger.info(
-                    f"Lead enfileirado pro Zapier | lead_type={payload.get('lead_type')} "
+                    f"Lead enfileirado pra Nuyu | lead_type={payload.get('lead_type')} "
                     f"| {context}"
                 )
             else:
-                logger.warning(f"Lead NÃO enfileirado pro Zapier ({context})")
+                logger.warning(f"Lead NÃO enfileirado pra Nuyu ({context})")
         except Exception:
-            logger.exception(f"Falha ao enfileirar webhook Zapier ({context})")
+            logger.exception(f"Falha ao enfileirar lead da Nuyu ({context})")
 
     def _enqueue_aweber_lead(
         self,
@@ -115,7 +115,7 @@ class EventProcessor:
         """
         Enfileira o lead na lista do AWeber do produto (New Order ou carrinho
         abandonado, conforme o lead_type). Produto fora de aweber_product_lists
-        não manda lead, de nenhuma rede. Igual ao Zapier, nunca deixa uma falha
+        não manda lead, de nenhuma rede. Igual à Nuyu, nunca deixa uma falha
         aqui derrubar o processamento do evento/carrinho.
 
         abandoned_cart_id / event_id: linha de origem (abandoned_carts no
@@ -152,7 +152,7 @@ class EventProcessor:
         """
         Enfileira o Purchase (só front) pro RedTrack, se a venda for de um par
         (produto, aff_id) de internal_aff_ids. Venda de afiliado externo não
-        entra na fila. Igual ao Zapier, nunca deixa uma falha aqui derrubar o
+        entra na fila. Igual à Nuyu, nunca deixa uma falha aqui derrubar o
         processamento do evento -- o que ficar de fora a reconciliação
         (scripts/reconcile_redtrack_conversions.py) enfileira depois.
 
@@ -305,14 +305,14 @@ class EventProcessor:
             if not result:
                 return False
 
-            # 5. Lead pro Zapier: só neworder ao vivo, nunca teste nem backfill/retro
+            # 5. Lead pra Nuyu: só neworder ao vivo, nunca teste nem backfill/retro
             if (
-                self.zapier_webhook_enabled
+                self.nuyu_lead_enabled
                 and not event.is_test
                 and event.action_type == ActionType.NEWORDER
             ):
                 product_name = self.db.get_product_name(event.product_id)
-                self._enqueue_zapier_webhook(
+                self._enqueue_nuyu_lead(
                     build_order_payload(event, product_name=product_name),
                     context=f"order {order_id}",
                 )
@@ -716,11 +716,11 @@ class EventProcessor:
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
 
-            if result and self.zapier_webhook_enabled:
+            if result and self.nuyu_lead_enabled:
                 product_name = self._resolve_product_name_by_codename(
                     cart_data["product_codename"], payload.get("account_id")
                 )
-                self._enqueue_zapier_webhook(
+                self._enqueue_nuyu_lead(
                     build_abandoned_cart_payload(cart_data, product_name=product_name),
                     context=f"abandon {customer_email}",
                 )
@@ -764,7 +764,7 @@ class EventProcessor:
           `product_codename` -- mesmo valor usado como checkout_code nas
           vendas da DigiStore (normalizer).
         - Não manda url do checkout (`checkout_url` vem vazio). Enquanto o
-          checkout não estiver cadastrado, o Zapier sai com o nome do
+          checkout não estiver cadastrado, o lead da Nuyu sai com o nome do
           produto que a DigiStore manda.
         """
         customer_email = payload.get("email", "")
@@ -801,11 +801,11 @@ class EventProcessor:
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
 
-            if result and self.zapier_webhook_enabled:
+            if result and self.nuyu_lead_enabled:
                 product_name = self._resolve_product_name_by_codename(
                     product_codename
                 ) or payload.get("product_name")
-                self._enqueue_zapier_webhook(
+                self._enqueue_nuyu_lead(
                     build_abandoned_cart_payload(cart_data, product_name=product_name),
                     context=f"abandon {customer_email}",
                 )
@@ -885,9 +885,9 @@ class EventProcessor:
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
 
-            if result and self.zapier_webhook_enabled:
+            if result and self.nuyu_lead_enabled:
                 product_name = self._resolve_product_name_by_codename(offer_code)
-                self._enqueue_zapier_webhook(
+                self._enqueue_nuyu_lead(
                     build_abandoned_cart_payload(cart_data, product_name=product_name),
                     context=f"abandon {customer_email}",
                 )
