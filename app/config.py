@@ -143,6 +143,12 @@ class Settings(BaseSettings):
     # o lead pra Nuyu. Fila: nuyu_lead_queue.
     nuyu_webhook_url: str = ""
 
+    # SalesBound (vendas da DigiStore24, IPN "Generic" repassado sem mudar
+    # nada). Fila: sales_bound_lead_queue, preenchida pelo endpoint
+    # /digistore24/salesbound. Vazio = cron não envia (a fila só acumula).
+    # Valor em produção: https://api.level7labs.com/wwgrowth/digistore24/webhook.php
+    sales_bound_webhook_url: str = ""
+
     # AWeber (leads da PagAmerican, da BuyGoods e da DigiStore24: vendas e
     # carrinhos abandonados). Os tokens OAuth ficam na tabela aweber_oauth_tokens, não
     # aqui.

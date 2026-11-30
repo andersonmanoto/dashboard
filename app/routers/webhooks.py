@@ -482,6 +482,79 @@ async def webhook_digistore24_order_contact(
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+def sales_bound_queue_row(raw_body: bytes, content_type: str | None) -> dict:
+    """
+    Linha da sales_bound_lead_queue. raw_body é guardado byte a byte
+    (latin-1 é 1:1 com bytes) pro cron reenviar idêntico; os campos
+    separados são só pra consulta.
+    """
+    import json
+    from urllib.parse import parse_qsl
+
+    text = raw_body.decode("utf-8", "replace")
+    payload: dict = {}
+    if "json" in (content_type or "").lower():
+        try:
+            loaded = json.loads(text)
+            payload = loaded if isinstance(loaded, dict) else {}
+        except ValueError:
+            payload = {}
+    else:
+        payload = dict(parse_qsl(text, keep_blank_values=True))
+
+    def campo(*nomes):
+        for nome in nomes:
+            valor = str(payload.get(nome) or "").strip()
+            if valor:
+                return valor
+        return None
+
+    return {
+        "raw_body": raw_body.decode("latin-1"),
+        "content_type": content_type,
+        "payload": payload,
+        "order_id": campo("order_id"),
+        "email": campo("email", "buyer_email"),
+        "phone": campo("phone_no", "buyer_phone_no"),
+        "event": campo("event"),
+        "product_id": campo("product_id"),
+    }
+
+
+@router.post("/digistore24/salesbound/{secret_token}")
+async def webhook_digistore24_salesbound(
+    secret_token: str,
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    auth: None = Depends(verify_secret_token),
+) -> PlainTextResponse:
+    """
+    IPN "Generic" da DigiStore24 que antes ia direto pra SalesBound
+    (level7labs). Só grava o corpo cru na sales_bound_lead_queue; o cron
+    cron_send_sales_bound_leads reenvia idêntico pra SalesBound. Sem mapear
+    campo: a SalesBound lê o formato da DigiStore, e o IPN não tem senha
+    (sem sha_sign pra preservar).
+
+    A DigiStore só considera entregue se a resposta for o texto "OK" -- sem
+    gravar na fila, devolve 500 pra ela retentar (até 5x em 2 dias).
+    """
+    try:
+        row = sales_bound_queue_row(
+            await request.body(), request.headers.get("content-type")
+        )
+        db_async = await get_inbox_supabase(settings)
+        await db_async.table("sales_bound_lead_queue").insert(row).execute()
+        logger.info(
+            f"SalesBound lead enfileirado | order_id={row['order_id']} "
+            f"| event={row['event']} | email={row['email']}"
+        )
+        return PlainTextResponse("OK")
+
+    except Exception as e:
+        logger.exception(f"Erro DigiStore salesbound: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 @router.post("/buygoods/abandon/{secret_token}")
 async def buygoods_abandon_webhook(
     secret_token: str,

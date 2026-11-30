@@ -761,6 +761,55 @@ class DatabaseRepository:
         except Exception as e:
             logger.error(f"Erro ao marcar lead da Nuyu {queue_id} como falho: {e}")
 
+    def fetch_pending_sales_bound_leads(self, limit: int = 50) -> list[dict]:
+        try:
+            response = (
+                self.client.table("sales_bound_lead_queue")
+                .select("id, raw_body, content_type, order_id, attempts")
+                .eq("status", "pending")
+                .order("created_at")
+                .limit(limit)
+                .execute()
+            )
+            return response.data or []
+        except Exception as e:
+            logger.error(f"Erro ao buscar fila de leads da SalesBound: {e}")
+            return []
+
+    def mark_sales_bound_lead_sent(self, queue_id: str) -> None:
+        try:
+            now = datetime.now(timezone.utc).isoformat()
+            (
+                self.client.table("sales_bound_lead_queue")
+                .update({"status": "sent", "sent_at": now, "updated_at": now})
+                .eq("id", queue_id)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Erro ao marcar lead da SalesBound {queue_id} como enviado: {e}")
+
+    def mark_sales_bound_lead_failed(
+        self, queue_id: str, attempts: int, error: str, max_attempts: int = 5
+    ) -> None:
+        try:
+            new_attempts = attempts + 1
+            status = "failed" if new_attempts >= max_attempts else "pending"
+            (
+                self.client.table("sales_bound_lead_queue")
+                .update(
+                    {
+                        "status": status,
+                        "attempts": new_attempts,
+                        "last_error": error[:500],
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+                .eq("id", queue_id)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Erro ao marcar lead da SalesBound {queue_id} como falho: {e}")
+
     def get_aweber_list_ids(self, product_id) -> Optional[dict]:
         """
         Listas do AWeber do produto ({neworder_list_id, abandon_list_id}), ou

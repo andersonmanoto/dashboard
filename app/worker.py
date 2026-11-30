@@ -223,6 +223,60 @@ async def cron_send_nuyu_leads(ctx):
     logger.info(f"{len(pending)} lead(s) processado(s) pra Nuyu.")
 
 
+def sales_bound_delivered(status_code: int, text: str) -> bool:
+    """Mesmo critério da DigiStore pro IPN: 2xx e o texto "OK"."""
+    return 200 <= status_code < 300 and text.strip().upper() == "OK"
+
+
+async def cron_send_sales_bound_leads(ctx):
+    """
+    Lê a sales_bound_lead_queue (IPN de venda da DigiStore24, gravado cru
+    pelo /digistore24/salesbound) e reenvia o MESMO corpo, com o mesmo
+    content-type, pra SalesBound. Sem SALES_BOUND_WEBHOOK_URL não envia: a
+    fila só acumula.
+    """
+    db_repo: DatabaseRepository = ctx["db_repo"]
+    settings = get_settings()
+
+    if not settings.sales_bound_webhook_url:
+        return
+
+    pending = await asyncio.to_thread(db_repo.fetch_pending_sales_bound_leads, limit=50)
+    if not pending:
+        return
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        for row in pending:
+            queue_id = row["id"]
+            attempts = row.get("attempts", 0)
+            headers = {"Content-Type": row.get("content_type") or "application/x-www-form-urlencoded"}
+            try:
+                response = await client.post(
+                    settings.sales_bound_webhook_url,
+                    content=row["raw_body"].encode("latin-1"),
+                    headers=headers,
+                )
+                if sales_bound_delivered(response.status_code, response.text):
+                    await asyncio.to_thread(db_repo.mark_sales_bound_lead_sent, queue_id)
+                    logger.info(
+                        f"Lead enviado à SalesBound | order_id={row.get('order_id')} "
+                        f"| queue_id={queue_id}"
+                    )
+                else:
+                    error = f"HTTP {response.status_code}: {response.text[:200]}"
+                    logger.warning(f"SalesBound recusou o lead {queue_id}: {error}")
+                    await asyncio.to_thread(
+                        db_repo.mark_sales_bound_lead_failed, queue_id, attempts, error
+                    )
+            except httpx.RequestError as exc:
+                logger.warning(f"Erro de rede ao enviar lead da SalesBound {queue_id}: {exc}")
+                await asyncio.to_thread(
+                    db_repo.mark_sales_bound_lead_failed, queue_id, attempts, str(exc)
+                )
+
+    logger.info(f"{len(pending)} lead(s) processado(s) pra SalesBound.")
+
+
 async def cron_send_redtrack_conversions(ctx):
     """
     Lê a fila redtrack_conversion_queue (Purchases já montados pelo
@@ -477,6 +531,9 @@ class WorkerSettings:
             minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
             timeout=60,
         ),
+        # Todo minuto: é venda, e a SalesBound recebia na hora antes de passar
+        # por nós. Sem SALES_BOUND_WEBHOOK_URL a função sai sem consultar nada.
+        cron(cron_send_sales_bound_leads, minute=set(range(60)), timeout=60),
         cron(
             cron_send_redtrack_conversions,
             minute={2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 52, 57},
