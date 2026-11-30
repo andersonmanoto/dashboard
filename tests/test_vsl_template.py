@@ -391,8 +391,12 @@ def test_mensagem_kit_criado_tem_urls_e_avisos():
     assert ":warning: sem slogan" in text
 
 
-def _run_with(monkeypatch, sales_pages=(), sales_page_aff=(), dtc_rows=(), generate=None):
+def _run_with(
+    monkeypatch, sales_pages=(), sales_page_aff=(), dtc_rows=(), generate=None,
+    gravados=None, niche_id="nicho-ap", register_error=None,
+):
     enviados = []
+    gravados = gravados if gravados is not None else []
     monkeypatch.setattr(vsl_template_auto, "_slack", lambda s, t: enviados.append(t))
     monkeypatch.setattr(
         vsl_template_auto, "VslTemplateService",
@@ -406,12 +410,29 @@ def _run_with(monkeypatch, sales_pages=(), sales_page_aff=(), dtc_rows=(), gener
         async def find_sales_pages(self, produto, codigo, table="sales_pages"):
             return list(sales_pages if table == "sales_pages" else sales_page_aff)
 
+        async def get_or_create_product(self, code, name):
+            return "prod-ap"
+
+        async def resolve_niche_id(self, product_id, dashboard_niche):
+            return niche_id
+
+        async def register_sales_page(self, table, **kw):
+            if register_error:
+                raise register_error
+            gravados.append((table, kw))
+            return True
+
     async def _urls(s, produto):
         return list(dtc_rows)
 
+    async def _niche(s, produto):
+        return "ED"
+
     monkeypatch.setattr(vsl_template_auto, "AutoPagesService", _AP)
     monkeypatch.setattr(vsl_template_auto, "fetch_product_urls", _urls)
-    _asyncio.run(vsl_template_auto.generate_vsl_templates_for_offer(SimpleNamespace(), _PAYLOAD))
+    monkeypatch.setattr(vsl_template_auto, "fetch_dashboard_niche", _niche)
+    settings = SimpleNamespace(psstock_pvs_url="https://psstock.site/PVs")
+    _asyncio.run(vsl_template_auto.generate_vsl_templates_for_offer(settings, _PAYLOAD))
     assert len(enviados) == 1
     return enviados[0]
 
@@ -518,3 +539,75 @@ def test_aviso_falha(monkeypatch):
     text = _run_with(monkeypatch, dtc_rows=rows, generate=gen)
     assert "Falha ao gerar templates de VSL" in text
     assert "Erro: SFTP caiu" in text
+
+
+# --- sales_pages / sales_page_aff (vsl_template_auto) ---------------------
+
+
+def test_produto_novo_grava_sales_pages_e_sales_page_aff(monkeypatch):
+    gravados = []
+    text = _run_with(
+        monkeypatch, dtc_rows=_DTC_ROWS, generate=_gen_que_registra([]), gravados=gravados
+    )
+    assert gravados == [
+        ("sales_pages", {"product_id": "prod-ap", "niche_id": "nicho-ap", "code": "pv1", "url": "P"}),
+        ("sales_page_aff", {"product_id": "prod-ap", "niche_id": "nicho-ap", "code": "pv1", "url": "P"}),
+    ]
+    assert "sales_pages: pv1 → P" in text
+    assert "sales_page_aff: pv1 → P" in text
+
+
+def test_so_aff_grava_com_preview_que_ja_estava_na_sales_pages(monkeypatch):
+    gravados = []
+    _run_with(
+        monkeypatch,
+        sales_pages=[{"url": "https://psstock.site/PVs/TtnHny/pv2/"}],
+        dtc_rows=_DTC_ROWS,
+        generate=_gen_que_registra([]),
+        gravados=gravados,
+    )
+    assert gravados == [
+        ("sales_page_aff", {"product_id": "prod-ap", "niche_id": "nicho-ap", "code": "pv1",
+                            "url": "https://psstock.site/PVs/TtnHny/pv2/"}),
+    ]
+
+
+def test_pv_ja_existia_no_psstock_aff_aponta_pro_preview_padrao(monkeypatch):
+    gravados = []
+
+    def gen(**kw):
+        return {"kits": ["aff"], "ja_existiam": ["pv"], "preview_url": None,
+                "ap_url": None, "aff_url": "F", "warnings": []}
+
+    _run_with(monkeypatch, dtc_rows=_DTC_ROWS, generate=gen, gravados=gravados)
+    assert gravados[0][0] == "sales_page_aff"
+    assert gravados[0][1]["url"] == "https://psstock.site/PVs/TtnHny/pv1/"
+
+
+def test_sem_nicho_grava_e_avisa(monkeypatch):
+    gravados = []
+    text = _run_with(
+        monkeypatch, dtc_rows=_DTC_ROWS, generate=_gen_que_registra([]),
+        gravados=gravados, niche_id=None,
+    )
+    assert all(kw["niche_id"] is None for _, kw in gravados)
+    assert "Nicho não encontrado" in text
+
+
+def test_falha_ao_gravar_vira_aviso_e_kit_continua_criado(monkeypatch):
+    text = _run_with(
+        monkeypatch, dtc_rows=_DTC_ROWS, generate=_gen_que_registra([]),
+        register_error=RuntimeError("AutoPages fora"),
+    )
+    assert "Templates de VSL criados" in text
+    assert "Falha ao gravar no AutoPages (sales_pages/sales_page_aff): AutoPages fora" in text
+
+
+def test_traducao_de_nicho_dashboard_para_autopages():
+    from app.services.autopages_service import autopages_niche_name
+
+    assert autopages_niche_name("ED") == "E.D"
+    assert autopages_niche_name("Neuropatia") == "Dores"
+    assert autopages_niche_name("Pele") == "Skin Care"
+    assert autopages_niche_name("Emagrecimento") == "Emagrecimento"
+    assert autopages_niche_name(None) is None

@@ -19,6 +19,14 @@ na primeira vez: se a pasta já existe, não mexe (pra regerar, POST
 /vsl-templates com overwrite=true). Sem as credenciais do psstock no .env,
 não gera. Nunca levanta erro: as offers já foram criadas.
 
+Kit criado vira linha no AutoPages (mesmo formato das feitas pelo front):
+`sales_pages` pro de PV e `sales_page_aff` pro de Aff Page, code "pv1", url
+do preview PVs/{codigo_produto}/pv1/ (a Aff Page também aponta pro preview
+normal; se o kit de PV não foi criado porque o produto já tinha página, usa
+o preview que já está na sales_pages). niche_id é o do produto no
+AutoPages; produto sem nicho lá recebe o do dashboard traduzido (ver
+autopages_service.DASHBOARD_TO_AUTOPAGES_NICHE), ou fica vazio.
+
 Em todos os casos avisa no #monitor-sites (slack_monitor_channel -- não no
 #backend-geral, que é dos afiliados): kit criado com as URLs de preview e
 AutoPages, não necessário (com o motivo) ou falha na geração.
@@ -78,6 +86,67 @@ async def fetch_product_urls(settings: Settings, produto: str) -> list[dict] | N
     return [r for r in rows if isinstance(r, dict)]
 
 
+async def fetch_dashboard_niche(settings: Settings, produto: str) -> str | None:
+    """Nome do nicho (niches.name) do produto no dashboard, ou None."""
+    db = await create_async_client(settings.supabase_url, settings.supabase_key)
+    rows = (
+        await db.table("products").select("niches(name)").ilike("name", produto).limit(1).execute()
+    ).data
+    if not rows:
+        return None
+    return ((rows[0] or {}).get("niches") or {}).get("name")  # type: ignore[union-attr]
+
+
+async def register_sales_pages(
+    settings: Settings,
+    autopages: AutoPagesService,
+    payload: dict,
+    result: dict,
+    paginas_pv: list[dict],
+) -> list[str]:
+    """
+    Grava os kits criados em sales_pages / sales_page_aff. Devolve as linhas
+    pro aviso do Slack. Falha aqui não desfaz o kit (já está no psstock):
+    vira linha de aviso.
+    """
+    kits = result.get("kits") or []
+    if not kits:
+        return []
+    produto = payload["produto"]
+    codigo = (payload.get("codigo_produto") or "").strip()
+    pagina = "pv1"
+    preview = result.get("preview_url") or (
+        f"{settings.psstock_pvs_url.rstrip('/')}/{codigo}/{pagina}/"
+        if "pv" in (result.get("ja_existiam") or [])
+        else (paginas_pv[0]["url"] if paginas_pv else None)
+    )
+
+    linhas = []
+    try:
+        product_id = await autopages.get_or_create_product(codigo, produto)
+        niche_id = await autopages.resolve_niche_id(
+            product_id, await fetch_dashboard_niche(settings, produto)
+        )
+        if not niche_id:
+            linhas.append(":warning: Nicho não encontrado: linha gravada sem niche_id.")
+        for kit in kits:
+            table = KIT_TABLE[kit]
+            if not preview:
+                linhas.append(f":warning: {table} não gravada: sem URL de preview do produto.")
+                continue
+            gravou = await autopages.register_sales_page(
+                table, product_id=product_id, niche_id=niche_id, code=pagina, url=preview
+            )
+            linhas.append(
+                f"{table}: {pagina} → {preview}"
+                + ("" if gravou else " (já existia, mantida)")
+            )
+    except Exception as e:
+        logger.error(f"[vsl-templates] {produto} ({codigo}): falha ao gravar sales_pages: {e}")
+        linhas.append(f":warning: Falha ao gravar no AutoPages (sales_pages/sales_page_aff): {e}")
+    return linhas
+
+
 class _NaoGerado(Exception):
     """Kit não gerado porque o produto não atende os requisitos (não é erro)."""
 
@@ -113,6 +182,7 @@ def build_slack_message(
             linhas.append(f"AutoPages: {result['ap_url']}")
         if result.get("aff_url"):
             linhas.append(f"Aff Page: {result['aff_url']}")
+        linhas += result.get("registros") or []
         linhas += [
             f":information_source: {KIT_LABEL[k]} não criado: {m}."
             for k, m in (result.get("nao_criados") or {}).items()
@@ -161,8 +231,10 @@ async def _generate(settings: Settings, payload: dict) -> dict:
     # se não tem nada em sales_page_aff (em qualquer plataforma).
     autopages = AutoPagesService(settings)
     nao_criados: dict[str, str] = {}
+    paginas_por_kit: dict[str, list[dict]] = {}
     for kit, table in KIT_TABLE.items():
         paginas = await autopages.find_sales_pages(produto, codigo, table=table)
+        paginas_por_kit[kit] = paginas
         if paginas:
             nao_criados[kit] = (
                 f"o produto já tem página em {table} no AutoPages ({paginas[0]['url']})"
@@ -197,7 +269,10 @@ async def _generate(settings: Settings, payload: dict) -> dict:
         raise _NaoGerado(f"os templates já existem no psstock, mantidos ({e})")
     for kit in result.get("ja_existiam") or []:
         nao_criados[kit] = "a pasta já existe no psstock, mantida"
-    return {**result, "dtc_url": dtc_url, "nao_criados": nao_criados}
+    registros = await register_sales_pages(
+        settings, autopages, payload, result, paginas_por_kit.get("pv") or []
+    )
+    return {**result, "dtc_url": dtc_url, "nao_criados": nao_criados, "registros": registros}
 
 
 async def generate_vsl_templates_for_offer(settings: Settings, payload: dict) -> None:

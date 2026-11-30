@@ -67,7 +67,9 @@ async def create_redtrack_offers(
     psstock a partir da DTC cadastrada em products_urls: o kit de PV
     (PVs/{codigo_produto}/pv1 e pv1(ap)) se o produto não tem nada em
     sales_pages do AutoPages, e o da Aff Page (PVs/{codigo_produto}/aff/pv1(ap))
-    se não tem nada em sales_page_aff. Pasta que já existe é mantida. Avisa
+    se não tem nada em sales_page_aff. Pasta que já existe é mantida. Cada
+    kit criado vira linha no AutoPages (sales_pages / sales_page_aff, code
+    pv1, url do preview, nicho do produto). Avisa
     no #monitor-sites (criado com as URLs, não necessário com o motivo, ou
     falha) -- ver vsl_template_auto.py.
     """
