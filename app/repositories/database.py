@@ -676,7 +676,11 @@ class DatabaseRepository:
         return None
 
     def enqueue_nuyu_lead(
-        self, payload: dict, max_retries: int = 3
+        self,
+        payload: dict,
+        abandoned_cart_id: Optional[str] = None,
+        event_id: Optional[str] = None,
+        max_retries: int = 3,
     ) -> Optional[dict]:
         """
         Insere o JSON (já pronto pro formato da Nuyu) na fila
@@ -684,9 +688,17 @@ class DatabaseRepository:
         cron (worker.py) -- aqui é só um insert, pra não travar o
         processamento do webhook/carrinho.
 
+        lead_type / abandoned_cart_id / event_id: mesmo padrão da
+        aweber_lead_queue (origem do lead: abandoned_carts no abandono,
+        events na venda).
+
         Mesmo padrão de retry de insert_abandoned_cart.
         """
-        row = {"payload": payload}
+        row = {"payload": payload, "lead_type": payload.get("lead_type")}
+        if abandoned_cart_id:
+            row["abandoned_cart_id"] = str(abandoned_cart_id)
+        if event_id:
+            row["event_id"] = str(event_id)
         for attempt in range(1, max_retries + 1):
             try:
                 response = (

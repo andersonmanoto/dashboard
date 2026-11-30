@@ -528,6 +528,9 @@ def sales_bound_queue_row(raw_body: bytes, content_type: str | None) -> dict:
         ),
         "event": campo("event"),
         "product_id": campo("product_id"),
+        # Só venda passa por aqui. event_id é ligado no banco (trigger), pelo
+        # order_id + produto, chegue o IPN antes ou depois do postback.
+        "lead_type": "neworder",
     }
 
 

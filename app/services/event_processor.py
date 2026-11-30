@@ -86,13 +86,21 @@ class EventProcessor:
         self.aweber_enabled = aweber_enabled
         self.slicktext_abandon_enabled = slicktext_abandon_enabled
 
-    def _enqueue_nuyu_lead(self, payload: dict, context: str) -> None:
+    def _enqueue_nuyu_lead(
+        self,
+        payload: dict,
+        context: str,
+        abandoned_cart_id: Optional[str] = None,
+        event_id: Optional[str] = None,
+    ) -> None:
         """
         Enfileira o lead pra Nuyu. Nunca deixa uma falha aqui derrubar o
         processamento do evento/carrinho -- é um efeito colateral opcional.
         """
         try:
-            result = self.db.enqueue_nuyu_lead(payload)
+            result = self.db.enqueue_nuyu_lead(
+                payload, abandoned_cart_id=abandoned_cart_id, event_id=event_id
+            )
             if result:
                 logger.info(
                     f"Lead enfileirado pra Nuyu | lead_type={payload.get('lead_type')} "
@@ -305,6 +313,8 @@ class EventProcessor:
             if not result:
                 return False
 
+            event_id = result.get("id") if isinstance(result, dict) else None
+
             # 5. Lead pra Nuyu: só neworder ao vivo, nunca teste nem backfill/retro
             if (
                 self.nuyu_lead_enabled
@@ -315,12 +325,12 @@ class EventProcessor:
                 self._enqueue_nuyu_lead(
                     build_order_payload(event, product_name=product_name),
                     context=f"order {order_id}",
+                    event_id=event_id,
                 )
 
             # 6. Lead pro AWeber: só venda nova ao vivo, nunca teste. Refund e
             # chargeback chegam como linhas "Purchase" com outro action_type,
             # então o filtro de NEWORDER já os deixa de fora.
-            event_id = result.get("id") if isinstance(result, dict) else None
 
             if self.aweber_enabled and self._is_aweber_order(event):
                 self._enqueue_aweber_lead(
@@ -723,6 +733,7 @@ class EventProcessor:
                 self._enqueue_nuyu_lead(
                     build_abandoned_cart_payload(cart_data, product_name=product_name),
                     context=f"abandon {customer_email}",
+                    abandoned_cart_id=result.get("id"),
                 )
 
             if result and self.aweber_enabled:
@@ -808,6 +819,7 @@ class EventProcessor:
                 self._enqueue_nuyu_lead(
                     build_abandoned_cart_payload(cart_data, product_name=product_name),
                     context=f"abandon {customer_email}",
+                    abandoned_cart_id=result.get("id"),
                 )
 
             if result and self.aweber_enabled:
@@ -890,6 +902,7 @@ class EventProcessor:
                 self._enqueue_nuyu_lead(
                     build_abandoned_cart_payload(cart_data, product_name=product_name),
                     context=f"abandon {customer_email}",
+                    abandoned_cart_id=result.get("id"),
                 )
 
             if result and self.aweber_enabled:
