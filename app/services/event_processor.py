@@ -45,6 +45,7 @@ class EventProcessor:
         redtrack_networks: Optional[frozenset[str]] = None,
         aweber_enabled: bool = False,
         slicktext_abandon_enabled: bool = False,
+        slicktext_order_enabled: bool = True,
     ):
         """
         Inicializa o processador.
@@ -72,6 +73,10 @@ class EventProcessor:
             slicktext_abandon_enabled (bool): Se True, enfileira o carrinho
                 abandonado na slicktext_sync_queue (SMS). Desligado por
                 padrão: só a API e o worker ligam, nunca backfill/retro.
+            slicktext_order_enabled (bool): Se True, enfileira a venda na
+                slicktext_sync_queue (SMS). Ligado por padrão porque substitui
+                o trigger trg_enqueue_slicktext da events, que disparava em
+                todo insert, inclusive de backfill/retro.
         """
         self.db = db_repo
         self.slack = slack_service
@@ -85,6 +90,48 @@ class EventProcessor:
         )
         self.aweber_enabled = aweber_enabled
         self.slicktext_abandon_enabled = slicktext_abandon_enabled
+        self.slicktext_order_enabled = slicktext_order_enabled
+
+    @staticmethod
+    def _is_slicktext_order(event: NormalizedEvent) -> bool:
+        """
+        Venda que vira SMS. Mesmo critério do antigo trigger
+        trg_enqueue_slicktext: neworder, não upsell, não teste.
+        """
+        return (
+            event.action_type == ActionType.NEWORDER
+            and not event.is_upsell
+            and not event.is_test
+        )
+
+    def _enqueue_slicktext_order(self, event: NormalizedEvent, event_id) -> None:
+        """
+        Venda pra slicktext_sync_queue (SMS). Produto sem approved_list_id na
+        slicktext_product_lists não entra; venda sem product_id entra assim
+        mesmo (o cron grava produto_nao_identificado, que é pra corrigir).
+        Nunca deixa uma falha aqui derrubar o processamento da venda.
+        """
+        context = f"order {event.order_id}"
+        if not event_id:
+            logger.warning(f"Venda sem event_id: SMS não enfileirado ({context})")
+            return
+        try:
+            product_id = event.product_id
+            if product_id and not self.db.has_slicktext_list(
+                product_id, "approved_list_id"
+            ):
+                logger.info(
+                    f"Produto {product_id} sem lista de venda na "
+                    f"slicktext_product_lists: SMS não enfileirado ({context})"
+                )
+                return
+            network_id = self._normalize_uuid(event.network_id)
+            if self.db.enqueue_slicktext_order(event_id, network_id):
+                logger.info(f"Venda enfileirada pro SlickText | {context}")
+            else:
+                logger.warning(f"Venda NÃO enfileirada pro SlickText ({context})")
+        except Exception:
+            logger.exception(f"Falha ao enfileirar venda SlickText ({context})")
 
     def _enqueue_nuyu_lead(
         self,
@@ -341,7 +388,20 @@ class EventProcessor:
                     event_id=event_id,
                 )
 
-            # 7. Purchase pro RedTrack (só front, só afiliado interno)
+            # 7. SMS (SlickText): venda nova front, nunca teste. Só quando a
+            # RPC inseriu a venda (o trigger antigo era AFTER INSERT): venda
+            # reprocessada cai no upsert e não pode mandar SMS de novo depois
+            # que a fila foi limpa. RPC antiga, sem "inserted": enfileira e o
+            # enqueue_slicktext_order barra o que já está na fila.
+            inserted = result.get("inserted", True) if isinstance(result, dict) else True
+            if (
+                self.slicktext_order_enabled
+                and inserted is not False
+                and self._is_slicktext_order(event)
+            ):
+                self._enqueue_slicktext_order(event, event_id)
+
+            # 8. Purchase pro RedTrack (só front, só afiliado interno)
             self.enqueue_redtrack_conversion(event, event_id)
 
             return True

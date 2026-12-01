@@ -1057,6 +1057,62 @@ class DatabaseRepository:
                 return None
         return None
 
+    def enqueue_slicktext_order(
+        self,
+        event_id: str,
+        network_id: Optional[str] = None,
+        max_retries: int = 3,
+    ) -> bool:
+        """
+        Insere a venda na slicktext_sync_queue (SMS). Substitui o trigger
+        trg_enqueue_slicktext da events: só o event_id, o cron busca o resto
+        pelo join com events.
+
+        Venda que já tem linha na fila (de qualquer lista) não entra de novo:
+        o cron troca o list_id da linha original, então o unique parcial
+        (event_id where list_id is null) sozinho não segura um reprocessamento.
+        True se a venda está na fila (nova ou já existente).
+        """
+        event_id = str(event_id)
+        for attempt in range(1, max_retries + 1):
+            try:
+                existing = (
+                    self.client.table("slicktext_sync_queue")
+                    .select("id")
+                    .eq("event_id", event_id)
+                    .limit(1)
+                    .execute()
+                )
+                if existing.data:
+                    return True
+                row = {"lead_type": "neworder", "event_id": event_id}
+                if network_id:
+                    row["network_id"] = str(network_id)
+                self.client.table("slicktext_sync_queue").insert(row).execute()
+                return True
+            except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError) as exc:
+                if attempt == max_retries:
+                    logger.error(
+                        f"Erro ao enfileirar venda SlickText: esgotou {max_retries} "
+                        f"tentativas ({type(exc).__name__}): {exc}"
+                    )
+                    return False
+                wait = 2**attempt
+                logger.warning(
+                    f"Erro ao enfileirar venda SlickText: tentativa {attempt}/"
+                    f"{max_retries} falhou ({type(exc).__name__}). "
+                    f"Retentando em {wait}s..."
+                )
+                time.sleep(wait)
+            except Exception as e:
+                # Unique (event_id where list_id is null): outra passagem já
+                # enfileirou -- durante o deploy, o próprio trigger antigo.
+                if getattr(e, "code", None) == "23505":
+                    return True
+                logger.error(f"Erro ao enfileirar venda SlickText: {e}")
+                return False
+        return False
+
     def fetch_pending_slicktext_abandons(self, limit: int = 15) -> list[dict]:
         try:
             response = (
