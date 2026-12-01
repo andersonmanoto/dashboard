@@ -7,6 +7,7 @@ from loguru import logger
 from app.config import get_settings
 from app.routers.api import api_router
 from app.repositories.database import DatabaseRepository
+from app.services.lead_routing import LeadRouter
 
 
 @asynccontextmanager
@@ -29,6 +30,10 @@ async def lifespan(app: FastAPI):
         # DB singleton — pool de conexões reusado entre requests
         app.state.db = DatabaseRepository(settings)
         app.state.db.load_networks_cache()
+        app.state.lead_router = LeadRouter(
+            app.state.db.fetch_lead_routing_config,
+            enabled=settings.lead_routing_enabled,
+        )
 
     except Exception as e:
         logger.critical(f"Falha na inicialização: {e}")

@@ -30,6 +30,7 @@ def get_payload_normalizer() -> PayloadNormalizer:
 
 
 def get_event_processor(
+    request: Request,
     db_repo: Annotated[DatabaseRepository, Depends(get_database_repository)],
     slack_service: Annotated[SlackService, Depends(get_slack_service)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -42,6 +43,7 @@ def get_event_processor(
         slack_service,
         aweber_enabled=settings.aweber_enabled,
         slicktext_abandon_enabled=True,
+        lead_router=getattr(request.app.state, "lead_router", None),
     )
 
 

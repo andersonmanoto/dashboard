@@ -20,6 +20,16 @@ from services.redtrack_conversion_service import (
     is_new_sale,
 )
 from services.nuyu_service import build_abandoned_cart_payload, build_order_payload
+from services.lead_routing import (
+    ALLOW_ALL,
+    CHANNEL_EMAIL,
+    CHANNEL_NUYU,
+    CHANNEL_SMS,
+    LEAD_ABANDON,
+    LEAD_NEWORDER,
+    LeadContext,
+    LeadRouter,
+)
 from utils.date_utils import parse_date
 from utils.formatters import safe_float
 
@@ -46,6 +56,7 @@ class EventProcessor:
         aweber_enabled: bool = False,
         slicktext_abandon_enabled: bool = False,
         slicktext_order_enabled: bool = True,
+        lead_router: Optional[LeadRouter] = None,
     ):
         """
         Inicializa o processador.
@@ -77,6 +88,10 @@ class EventProcessor:
                 slicktext_sync_queue (SMS). Ligado por padrão porque substitui
                 o trigger trg_enqueue_slicktext da events, que disparava em
                 todo insert, inclusive de backfill/retro.
+            lead_router (Optional[LeadRouter]): regras de canal
+                (lead_channel_rules) aplicadas por cima do critério de cada
+                canal. None = sem roteamento (tudo passa), o padrão de
+                scripts de retro/backfill.
         """
         self.db = db_repo
         self.slack = slack_service
@@ -91,6 +106,57 @@ class EventProcessor:
         self.aweber_enabled = aweber_enabled
         self.slicktext_abandon_enabled = slicktext_abandon_enabled
         self.slicktext_order_enabled = slicktext_order_enabled
+        self.router = lead_router or ALLOW_ALL
+
+    # --- Roteamento por canal ---------------------------------------------
+
+    def _order_context(self, event: NormalizedEvent) -> LeadContext:
+        """
+        Contexto da compra: rede/produto/checkout da events, nicho do
+        produto, potes/ticket do checkout, idioma da events (fallback no
+        checkout).
+        """
+        dims = self.db.get_checkout_routing_dims(event.checkout_id)
+        return LeadContext(
+            lead_type=LEAD_NEWORDER,
+            network_id=self._normalize_uuid(event.network_id),
+            niche_id=self.db.get_product_niche_id(event.product_id),
+            product_id=self._normalize_uuid(event.product_id),
+            quantity=dims.get("quantity"),
+            ticket=dims.get("ticket"),
+            language=(event.lang or "").strip() or dims.get("language"),
+        )
+
+    def _cart_context(self, cart_data: dict) -> LeadContext:
+        """
+        Contexto do carrinho: rede/produto/checkout de abandoned_carts.
+        Sem checkout_id, potes/ticket/idioma ficam vazios e só casam regra
+        NULL nessas dimensões.
+        """
+        dims = self.db.get_checkout_routing_dims(cart_data.get("checkout_id"))
+        return LeadContext(
+            lead_type=LEAD_ABANDON,
+            network_id=cart_data.get("network_id"),
+            niche_id=self.db.get_product_niche_id(cart_data.get("product_id")),
+            product_id=cart_data.get("product_id"),
+            quantity=dims.get("quantity"),
+            ticket=dims.get("ticket"),
+            language=dims.get("language"),
+        )
+
+    def _routed(self, channel: str, ctx_factory, context: str) -> bool:
+        """
+        True se o canal recebe o lead. Com o roteamento desligado não monta
+        o contexto (sem consulta nenhuma). Falha aqui deixa passar: o
+        roteamento nunca pode derrubar o lead por erro de infra.
+        """
+        if not self.router.enabled:
+            return True
+        try:
+            return self.router.allows(channel, ctx_factory(), context)
+        except Exception:
+            logger.exception(f"Falha no roteamento do canal {channel} ({context})")
+            return True
 
     @staticmethod
     def _is_slicktext_order(event: NormalizedEvent) -> bool:
@@ -362,11 +428,25 @@ class EventProcessor:
 
             event_id = result.get("id") if isinstance(result, dict) else None
 
+            # Venda nova x reprocessada: a RPC devolve "inserted" (false =
+            # caiu no upsert). Reprocessar não pode mandar o lead de novo em
+            # nenhum canal. RPC antiga, sem "inserted": trata como nova.
+            inserted = result.get("inserted", True) if isinstance(result, dict) else True
+            order_ctx = f"order {order_id}"
+            ctx_cache: list[LeadContext] = []
+
+            def order_context() -> LeadContext:
+                if not ctx_cache:
+                    ctx_cache.append(self._order_context(event))
+                return ctx_cache[0]
+
             # 5. Lead pra Nuyu: só neworder ao vivo, nunca teste nem backfill/retro
             if (
                 self.nuyu_lead_enabled
+                and inserted is not False
                 and not event.is_test
                 and event.action_type == ActionType.NEWORDER
+                and self._routed(CHANNEL_NUYU, order_context, order_ctx)
             ):
                 product_name = self.db.get_product_name(event.product_id)
                 self._enqueue_nuyu_lead(
@@ -379,7 +459,12 @@ class EventProcessor:
             # chargeback chegam como linhas "Purchase" com outro action_type,
             # então o filtro de NEWORDER já os deixa de fora.
 
-            if self.aweber_enabled and self._is_aweber_order(event):
+            if (
+                self.aweber_enabled
+                and inserted is not False
+                and self._is_aweber_order(event)
+                and self._routed(CHANNEL_EMAIL, order_context, order_ctx)
+            ):
                 self._enqueue_aweber_lead(
                     "neworder",
                     event.product_id,
@@ -393,11 +478,11 @@ class EventProcessor:
             # reprocessada cai no upsert e não pode mandar SMS de novo depois
             # que a fila foi limpa. RPC antiga, sem "inserted": enfileira e o
             # enqueue_slicktext_order barra o que já está na fila.
-            inserted = result.get("inserted", True) if isinstance(result, dict) else True
             if (
                 self.slicktext_order_enabled
                 and inserted is not False
                 and self._is_slicktext_order(event)
+                and self._routed(CHANNEL_SMS, order_context, order_ctx)
             ):
                 self._enqueue_slicktext_order(event, event_id)
 
@@ -678,8 +763,9 @@ class EventProcessor:
         account_id: Optional[str] = None,
     ) -> dict:
         """
-        network_id e product_id do carrinho abandonado (colunas de
-        abandoned_carts). O produto vem do checkout do codename; codename não
+        network_id, product_id e checkout_id do carrinho abandonado (colunas
+        de abandoned_carts; checkout_id alimenta potes/ticket/idioma no
+        roteamento por canal). O produto vem do checkout do codename; codename não
         cadastrado fica sem product_id. Falha aqui nunca impede de salvar o
         carrinho.
         """
@@ -693,9 +779,18 @@ class EventProcessor:
             )
             if checkout_info:
                 refs["product_id"] = str(checkout_info.product_id)
+                refs["checkout_id"] = str(checkout_info.checkout_id)
         except Exception:
             logger.exception(f"Falha ao buscar produto/rede do carrinho {codename}")
         return refs
+
+    def _routed_cart(self, channel: str, cart_data: dict) -> bool:
+        """Gate de canal do carrinho (síncrono: só consultas com cache)."""
+        return self._routed(
+            channel,
+            lambda: self._cart_context(cart_data),
+            f"abandon {cart_data.get('product_codename')}",
+        )
 
     def _enqueue_abandon_aweber(
         self, cart_data: dict, cart: dict, network: NetworkType
@@ -786,7 +881,7 @@ class EventProcessor:
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
 
-            if result and self.nuyu_lead_enabled:
+            if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
                 product_name = self._resolve_product_name_by_codename(
                     cart_data["product_codename"], payload.get("account_id")
                 )
@@ -796,7 +891,7 @@ class EventProcessor:
                     abandoned_cart_id=result.get("id"),
                 )
 
-            if result and self.aweber_enabled:
+            if result and self.aweber_enabled and self._routed_cart(CHANNEL_EMAIL, cart_data):
                 # Roda na API (rota /buygoods/abandon), não no worker: as
                 # chamadas síncronas ao Supabase vão pra thread pra não travar
                 # o event loop.
@@ -807,7 +902,9 @@ class EventProcessor:
                     NetworkType.BUYGOODS,
                 )
 
-            if result and self.slicktext_abandon_enabled:
+            if result and self.slicktext_abandon_enabled and self._routed_cart(
+                CHANNEL_SMS, cart_data
+            ):
                 await asyncio.to_thread(
                     self._enqueue_slicktext_abandon,
                     cart_data,
@@ -872,7 +969,7 @@ class EventProcessor:
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
 
-            if result and self.nuyu_lead_enabled:
+            if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
                 product_name = self._resolve_product_name_by_codename(
                     product_codename
                 ) or payload.get("product_name")
@@ -882,7 +979,7 @@ class EventProcessor:
                     abandoned_cart_id=result.get("id"),
                 )
 
-            if result and self.aweber_enabled:
+            if result and self.aweber_enabled and self._routed_cart(CHANNEL_EMAIL, cart_data):
                 await asyncio.to_thread(
                     self._enqueue_abandon_aweber,
                     cart_data,
@@ -890,7 +987,9 @@ class EventProcessor:
                     NetworkType.DIGISTORE24,
                 )
 
-            if result and self.slicktext_abandon_enabled:
+            if result and self.slicktext_abandon_enabled and self._routed_cart(
+                CHANNEL_SMS, cart_data
+            ):
                 await asyncio.to_thread(
                     self._enqueue_slicktext_abandon,
                     cart_data,
@@ -957,7 +1056,7 @@ class EventProcessor:
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
 
-            if result and self.nuyu_lead_enabled:
+            if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
                 product_name = self._resolve_product_name_by_codename(offer_code)
                 self._enqueue_nuyu_lead(
                     build_abandoned_cart_payload(cart_data, product_name=product_name),
@@ -965,10 +1064,12 @@ class EventProcessor:
                     abandoned_cart_id=result.get("id"),
                 )
 
-            if result and self.aweber_enabled:
+            if result and self.aweber_enabled and self._routed_cart(CHANNEL_EMAIL, cart_data):
                 self._enqueue_abandon_aweber(cart_data, result, NetworkType.PAGAMERICAN)
 
-            if result and self.slicktext_abandon_enabled:
+            if result and self.slicktext_abandon_enabled and self._routed_cart(
+                CHANNEL_SMS, cart_data
+            ):
                 await asyncio.to_thread(
                     self._enqueue_slicktext_abandon,
                     cart_data,

@@ -149,6 +149,16 @@ class Settings(BaseSettings):
     # Valor em produção: https://api.level7labs.com/wwgrowth/digistore24/webhook.php
     sales_bound_webhook_url: str = ""
 
+    # Roteamento de leads por canal (channels + lead_channel_rules; contrato
+    # em docs/lead-channel-routing-contrato-backend.md). Desligado = todo
+    # lead segue o critério próprio de cada canal, como antes do contrato.
+    # Só ligar depois da migration 20261201_lead_channel_routing.sql (seed
+    # abandon + neworder catch-all em cada canal).
+    lead_routing_enabled: bool = False
+    # Quanto tempo o IPN da SalesBound espera a venda ser ligada (event_id)
+    # antes de ser avaliado só com a rede (DigiStore24).
+    sales_bound_routing_wait_minutes: int = 60
+
     # AWeber (leads da PagAmerican, da BuyGoods e da DigiStore24: vendas e
     # carrinhos abandonados). Os tokens OAuth ficam na tabela aweber_oauth_tokens, não
     # aqui.

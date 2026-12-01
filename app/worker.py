@@ -13,6 +13,12 @@ from app.config import get_settings
 from app.models.enums import PAGAMERICAN_ABANDON_EVENT, NetworkType
 from app.repositories.database import DatabaseRepository
 from app.services.event_processor import EventProcessor
+from app.services.lead_routing import (
+    CHANNEL_SALESBOUND,
+    LEAD_NEWORDER,
+    LeadContext,
+    LeadRouter,
+)
 from app.services.aweber_service import AWeberAPI, AWeberAPIError
 from app.services.normalizer import PayloadNormalizer
 from app.services.redtrack_creative_service import RedTrackCreativeSync
@@ -119,6 +125,11 @@ async def startup(ctx):
 
     ctx["db_repo"] = db_repo
     ctx["normalizer"] = PayloadNormalizer()
+    lead_router = LeadRouter(
+        db_repo.fetch_lead_routing_config,
+        enabled=settings.lead_routing_enabled,
+    )
+    ctx["lead_router"] = lead_router
     ctx["processor"] = EventProcessor(
         db_repo,
         slack_service=slack,
@@ -127,6 +138,7 @@ async def startup(ctx):
         redtrack_networks=settings.redtrack_conversions_network_set,
         aweber_enabled=settings.aweber_enabled,
         slicktext_abandon_enabled=True,
+        lead_router=lead_router,
     )
 
     logger.info("Worker pronto e conectado ao Redis.")
@@ -228,6 +240,84 @@ def sales_bound_delivered(status_code: int, text: str) -> bool:
     return 200 <= status_code < 300 and text.strip().upper() == "OK"
 
 
+def _parse_created_at(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        ts = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return ts if ts.tzinfo else ts.replace(tzinfo=ZoneInfo("UTC"))
+
+
+def sales_bound_context(
+    db_repo: DatabaseRepository, row: dict, wait_minutes: int, now: datetime
+) -> LeadContext | None:
+    """
+    Contexto de roteamento do IPN da SalesBound, ou None se ainda deve
+    esperar a venda. O IPN cru pode chegar antes do postback: enquanto a
+    linha não tem event_id (ligado por trigger), espera até `wait_minutes`;
+    depois disso é avaliado só com a rede (DigiStore24) e casa apenas regras
+    sem produto/nicho/potes/ticket/idioma.
+    """
+    event = db_repo.get_event_routing_fields(row["event_id"]) if row.get("event_id") else None
+    if event:
+        dims = db_repo.get_checkout_routing_dims(event.get("checkout_id"))
+        return LeadContext(
+            lead_type=LEAD_NEWORDER,
+            network_id=event.get("network_id"),
+            niche_id=db_repo.get_product_niche_id(event.get("product_id")),
+            product_id=event.get("product_id"),
+            quantity=dims.get("quantity"),
+            ticket=dims.get("ticket"),
+            language=(event.get("lang") or "").strip() or dims.get("language"),
+        )
+    created_at = _parse_created_at(row.get("created_at"))
+    if created_at and now - created_at < timedelta(minutes=wait_minutes):
+        return None
+    return LeadContext(
+        lead_type=LEAD_NEWORDER,
+        network_id=db_repo.get_network_id(NetworkType.DIGISTORE24),
+    )
+
+
+def route_sales_bound_leads(
+    db_repo: DatabaseRepository,
+    lead_router: LeadRouter,
+    pending: list[dict],
+    wait_minutes: int,
+    now: datetime | None = None,
+) -> list[dict]:
+    """
+    Aplica as regras do canal salesbound na hora do envio. Devolve as linhas
+    que podem ser enviadas; as que não casam viram status 'skipped' (motivo
+    em last_error) e as que esperam a venda ficam pending pro próximo tick.
+    Falha no roteamento deixa passar (nunca segura lead por erro de infra).
+    """
+    now = now or datetime.now(ZoneInfo("UTC"))
+    to_send = []
+    for row in pending:
+        queue_id = row["id"]
+        try:
+            lead_ctx = sales_bound_context(db_repo, row, wait_minutes, now)
+            if lead_ctx is None:
+                continue
+            decision = lead_router.decide(CHANNEL_SALESBOUND, lead_ctx)
+        except Exception:
+            logger.exception(f"Falha no roteamento do lead da SalesBound {queue_id}")
+            to_send.append(row)
+            continue
+        if decision.allowed:
+            to_send.append(row)
+            continue
+        logger.info(
+            f"SalesBound: lead {queue_id} pulado por regra ({decision.reason}) "
+            f"| order_id={row.get('order_id')}"
+        )
+        db_repo.mark_sales_bound_lead_skipped(queue_id, f"roteamento: {decision.reason}")
+    return to_send
+
+
 async def cron_send_sales_bound_leads(ctx):
     """
     Lê a sales_bound_lead_queue (IPN de venda da DigiStore24, gravado cru
@@ -244,6 +334,18 @@ async def cron_send_sales_bound_leads(ctx):
     pending = await asyncio.to_thread(db_repo.fetch_pending_sales_bound_leads, limit=50)
     if not pending:
         return
+
+    lead_router = ctx.get("lead_router")
+    if lead_router is not None and lead_router.enabled:
+        pending = await asyncio.to_thread(
+            route_sales_bound_leads,
+            db_repo,
+            lead_router,
+            pending,
+            settings.sales_bound_routing_wait_minutes,
+        )
+        if not pending:
+            return
 
     async with httpx.AsyncClient(timeout=15.0) as client:
         for row in pending:

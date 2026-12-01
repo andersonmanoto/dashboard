@@ -52,6 +52,9 @@ class DatabaseRepository:
         self._networks_cache: Dict[str, str] = {}
         self._checkout_cache: Dict[str, CheckoutInfo] = {}
         self._product_name_cache: Dict[str, str] = {}
+        # Dimensões do roteamento de leads (checkouts editáveis no painel:
+        # cache com validade, não pra sempre como os de cima)
+        self._routing_dims_cache: Dict[str, tuple[float, dict]] = {}
 
     def load_networks_cache(self) -> None:
         """
@@ -382,6 +385,96 @@ class DatabaseRepository:
 
         except Exception as e:
             logger.error(f"Erro ao buscar nome do produto {product_id}: {e}")
+            return None
+
+    # --- Roteamento de leads por canal -------------------------------------
+
+    ROUTING_DIMS_TTL = 600.0
+
+    def fetch_lead_routing_config(self) -> tuple[list[dict], list[dict]]:
+        """
+        channels + lead_channel_rules ativas (loader do LeadRouter). Erro
+        propaga: o LeadRouter decide o que fazer (última leitura boa ou
+        deixa passar).
+        """
+        channels = (
+            self.client.table("channels")
+            .select("id, slug, is_active")
+            .execute()
+        ).data or []
+        rules = (
+            self.client.table("lead_channel_rules")
+            .select(
+                "id, channel_id, lead_type, network_id, niche_id, product_id, "
+                "quantity, ticket, language, priority, is_active, starts_at, "
+                "ends_at, created_at"
+            )
+            .eq("is_active", True)
+            .execute()
+        ).data or []
+        return channels, rules
+
+    def _cached_routing_dims(self, key: str, fetch) -> dict:
+        now = time.monotonic()
+        cached = self._routing_dims_cache.get(key)
+        if cached and now - cached[0] < self.ROUTING_DIMS_TTL:
+            return cached[1]
+        try:
+            value = fetch() or {}
+        except Exception as e:
+            logger.error(f"Erro ao buscar dimensões de roteamento ({key}): {e}")
+            return cached[1] if cached else {}
+        self._routing_dims_cache[key] = (now, value)
+        return value
+
+    def get_checkout_routing_dims(self, checkout_id) -> dict:
+        """{quantity, ticket, language} do checkout ({} se não achar)."""
+        if not checkout_id:
+            return {}
+        key = f"checkout:{checkout_id}"
+
+        def fetch():
+            rows = (
+                self.client.table("checkouts")
+                .select("quantity, ticket, language")
+                .eq("id", str(checkout_id))
+                .limit(1)
+                .execute()
+            ).data
+            return rows[0] if rows else {}
+
+        return self._cached_routing_dims(key, fetch)
+
+    def get_product_niche_id(self, product_id) -> Optional[str]:
+        if not product_id:
+            return None
+        key = f"product:{product_id}"
+
+        def fetch():
+            rows = (
+                self.client.table("products")
+                .select("niche_id")
+                .eq("id", str(product_id))
+                .limit(1)
+                .execute()
+            ).data
+            return rows[0] if rows else {}
+
+        return self._cached_routing_dims(key, fetch).get("niche_id")
+
+    def get_event_routing_fields(self, event_id) -> Optional[dict]:
+        """Campos da events usados no contexto de compra (SalesBound)."""
+        try:
+            rows = (
+                self.client.table("events")
+                .select("id, network_id, product_id, checkout_id, lang")
+                .eq("id", str(event_id))
+                .limit(1)
+                .execute()
+            ).data
+            return rows[0] if rows else None
+        except Exception as e:
+            logger.error(f"Erro ao buscar evento {event_id} pro roteamento: {e}")
             return None
 
     def _get_checkout_by_product_id(self, product_id: UUID) -> Optional[CheckoutInfo]:
@@ -777,7 +870,9 @@ class DatabaseRepository:
         try:
             response = (
                 self.client.table("sales_bound_lead_queue")
-                .select("id, raw_body, content_type, order_id, attempts")
+                .select(
+                    "id, raw_body, content_type, order_id, attempts, event_id, created_at"
+                )
                 .eq("status", "pending")
                 .order("created_at")
                 .limit(limit)
@@ -799,6 +894,24 @@ class DatabaseRepository:
             )
         except Exception as e:
             logger.error(f"Erro ao marcar lead da SalesBound {queue_id} como enviado: {e}")
+
+    def mark_sales_bound_lead_skipped(self, queue_id: str, reason: str) -> None:
+        """IPN que não casou com nenhuma regra do canal salesbound."""
+        try:
+            (
+                self.client.table("sales_bound_lead_queue")
+                .update(
+                    {
+                        "status": "skipped",
+                        "last_error": reason[:500],
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+                .eq("id", queue_id)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Erro ao marcar lead da SalesBound {queue_id} como pulado: {e}")
 
     def mark_sales_bound_lead_failed(
         self, queue_id: str, attempts: int, error: str, max_attempts: int = 5

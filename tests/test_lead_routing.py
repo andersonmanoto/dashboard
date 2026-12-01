@@ -1,0 +1,443 @@
+"""
+Roteamento de leads por canal (channels + lead_channel_rules), contrato em
+docs/lead-channel-routing-contrato-backend.md.
+"""
+
+import asyncio
+import os
+import sys
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../app")))
+
+import pytest  # noqa: E402
+from app import worker  # noqa: E402
+from models.enums import ActionType, NetworkType  # noqa: E402
+from models.schemas import CheckoutInfo, NormalizedEvent  # noqa: E402
+from services.event_processor import EventProcessor  # noqa: E402
+from services.lead_routing import (  # noqa: E402
+    LeadContext,
+    LeadRouter,
+    Rule,
+    pick_rule,
+)
+
+NOW = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+NET = str(uuid4())
+NICHE_X = str(uuid4())
+PROD_Y = str(uuid4())
+PROD_Z = str(uuid4())
+CHECKOUT = str(uuid4())
+
+CH = {slug: f"ch-{slug}" for slug in ("email", "sms", "nuyu", "salesbound")}
+
+
+def rule(channel="email", lead_type="neworder", **kw) -> dict:
+    row = {
+        "id": kw.pop("id", str(uuid4())),
+        "channel_id": CH[channel],
+        "lead_type": lead_type,
+        "created_at": kw.pop("created_at", "2026-11-01T00:00:00+00:00"),
+    }
+    row.update(kw)
+    return row
+
+
+def seed(*extra) -> list[dict]:
+    """Seed de go-live: abandon + neworder catch-all em cada canal."""
+    rows = [rule(c, t, id=f"{c}-{t}") for c in CH for t in ("neworder", "abandon")]
+    return rows + list(extra)
+
+
+def channels(*inactive) -> list[dict]:
+    return [{"id": i, "slug": s, "is_active": s not in inactive} for s, i in CH.items()]
+
+
+def router(rules, chans=None, enabled=True) -> LeadRouter:
+    return LeadRouter(lambda: (chans or channels(), rules), enabled=enabled)
+
+
+def ctx(lead_type="neworder", **kw) -> LeadContext:
+    base = dict(
+        network_id=NET, niche_id=NICHE_X, product_id=PROD_Y, quantity=3,
+        ticket="high", language="EN",
+    )
+    base.update(kw)
+    return LeadContext(lead_type=lead_type, **base)
+
+
+def pick(rows, lead_ctx):
+    return pick_rule([Rule.from_row(r) for r in rows], lead_ctx, now=NOW)
+
+
+# --- Match / especificidade --------------------------------------------------------
+
+
+def test_catch_all_casa_tudo():
+    assert pick([rule()], ctx()).lead_type == "neworder"
+
+
+def test_lead_type_nao_se_mistura():
+    assert pick([rule(lead_type="abandon")], ctx("neworder")) is None
+    assert pick([rule(lead_type="neworder")], ctx("abandon")) is None
+
+
+def test_mais_especifica_vence():
+    pai = rule(id="pai", niche_id=NICHE_X)
+    filho = rule(id="filho", niche_id=NICHE_X, product_id=PROD_Y)
+    todos = rule(id="todos")
+    assert pick([todos, pai, filho], ctx()).id == "filho"
+    assert pick([todos, pai, filho], ctx(product_id=PROD_Z)).id == "pai"
+    assert pick([todos, pai, filho], ctx(niche_id=str(uuid4()))).id == "todos"
+
+
+def test_irmas_nao_conflitam():
+    a = rule(id="a", niche_id=NICHE_X, product_id=PROD_Y)
+    b = rule(id="b", niche_id=NICHE_X, product_id=PROD_Z)
+    assert pick([a, b], ctx()).id == "a"
+    assert pick([a, b], ctx(product_id=PROD_Z)).id == "b"
+    assert pick([a, b], ctx(product_id=str(uuid4()))) is None
+
+
+def test_desempate_priority_depois_created_at():
+    a = rule(id="a", product_id=PROD_Y, priority=1, created_at="2026-01-01T00:00:00Z")
+    b = rule(id="b", product_id=PROD_Y, priority=0, created_at="2026-06-01T00:00:00Z")
+    assert pick([a, b], ctx()).id == "a"
+    c = rule(id="c", product_id=PROD_Y, priority=1, created_at="2026-02-01T00:00:00Z")
+    assert pick([a, b, c], ctx()).id == "c"
+
+
+def test_lead_sem_valor_so_casa_regra_null():
+    # Abandono sem checkout_id: sem potes/ticket/idioma
+    sem_checkout = ctx("abandon", quantity=None, ticket=None, language=None)
+    assert pick([rule(lead_type="abandon", quantity=3)], sem_checkout) is None
+    assert pick([rule(lead_type="abandon")], sem_checkout) is not None
+
+
+def test_idioma_e_ticket_sem_diferenciar_maiusculas():
+    # events.lang vem "en"; checkouts.language "EN"
+    assert pick([rule(language="EN", ticket="high")], ctx(language="en", ticket="HIGH"))
+
+
+def test_potes_e_ids_comparam_por_valor():
+    assert pick([rule(quantity=3, product_id=PROD_Y.upper())], ctx(quantity="3"))
+    assert pick([rule(quantity=6)], ctx(quantity=3)) is None
+
+
+@pytest.mark.parametrize(
+    "kw, casa",
+    [
+        ({"is_active": False}, False),
+        ({"starts_at": "2026-12-02T00:00:00Z"}, False),
+        ({"ends_at": "2026-12-01T12:00:00Z"}, False),  # ends_at é exclusivo
+        ({"starts_at": "2026-11-01T00:00:00Z", "ends_at": "2026-12-31T00:00:00Z"}, True),
+    ],
+)
+def test_vigencia(kw, casa):
+    assert (pick([rule(**kw)], ctx()) is not None) is casa
+
+
+# --- LeadRouter -----------------------------------------------------------------------
+
+
+def test_desligado_deixa_tudo_passar_sem_ler_regras():
+    def loader():
+        raise AssertionError("não devia ler regras")
+
+    r = LeadRouter(loader, enabled=False)
+    assert r.decide("email", ctx()).allowed
+
+
+def test_seed_de_go_live_mantem_tudo_igual():
+    r = router(seed())
+    for canal in CH:
+        for lead_type in ("neworder", "abandon"):
+            assert r.decide(canal, ctx(lead_type)).allowed
+
+
+def test_sem_regra_neworder_compra_nao_entra():
+    r = router([rule(c, "abandon") for c in CH])
+    d = r.decide("email", ctx("neworder"))
+    assert not d.allowed and d.reason == "sem_regra"
+    assert r.decide("email", ctx("abandon")).allowed
+
+
+def test_canais_sao_independentes():
+    # Nuyu só nicho X; email catch-all
+    rows = [rule("email"), rule("nuyu", niche_id=NICHE_X)]
+    r = router(rows)
+    outro = ctx(niche_id=str(uuid4()))
+    assert r.decide("email", outro).allowed
+    assert not r.decide("nuyu", outro).allowed
+    assert r.decide("nuyu", ctx()).allowed
+
+
+def test_canal_inativo_ou_inexistente_nao_recebe():
+    r = router(seed(), chans=channels("sms"))
+    assert r.decide("sms", ctx()).reason == "canal_inativo"
+    assert not r.decide("whatsapp", ctx()).allowed
+
+
+def test_regras_com_cache_e_fail_open():
+    calls = {"n": 0, "boom": False}
+    clock = {"t": 0.0}
+
+    def loader():
+        calls["n"] += 1
+        if calls["boom"]:
+            raise RuntimeError("supabase fora")
+        return channels(), [rule("email", "abandon")]
+
+    r = LeadRouter(loader, enabled=True, ttl_seconds=60, clock=lambda: clock["t"])
+    assert not r.decide("email", ctx()).allowed
+    r.decide("email", ctx())
+    assert calls["n"] == 1  # cache
+    clock["t"] = 61
+    calls["boom"] = True
+    # Falhou a releitura: continua com a última boa
+    assert not r.decide("email", ctx()).allowed
+
+    # Nunca leu nada (tabelas ainda não existem): deixa passar
+    nunca = LeadRouter(lambda: (_ for _ in ()).throw(RuntimeError("PGRST205")), enabled=True)
+    d = nunca.decide("email", ctx())
+    assert d.allowed and d.reason == "regras_indisponiveis"
+
+
+# --- EventProcessor: compra ----------------------------------------------------------
+
+
+class FakeDB:
+    def __init__(self, rpc_result=None):
+        self.rpc_result = rpc_result or {"id": "ev-1", "inserted": True}
+        self.nuyu, self.aweber, self.sms = [], [], []
+        self.carts = []
+
+    # roteamento
+    def get_checkout_routing_dims(self, checkout_id):
+        if str(checkout_id) == CHECKOUT:
+            return {"quantity": 3, "ticket": "high", "language": "EN"}
+        return {}
+
+    def get_product_niche_id(self, product_id):
+        return NICHE_X if product_id else None
+
+    # canais
+    def save_event_transaction(self, event, status):
+        return self.rpc_result
+
+    def get_product_name(self, product_id):
+        return "Produto"
+
+    def enqueue_nuyu_lead(self, payload, abandoned_cart_id=None, event_id=None):
+        self.nuyu.append(payload.get("lead_type"))
+        return {"id": "n"}
+
+    def get_aweber_list_ids(self, product_id):
+        return {"neworder_list_id": "l-new", "abandon_list_id": "l-ab"}
+
+    def enqueue_aweber_lead(self, lead_type, list_id, subscriber, **kw):
+        self.aweber.append(lead_type)
+        return {"id": "a"}
+
+    def has_slicktext_list(self, product_id, field):
+        return True
+
+    def enqueue_slicktext_order(self, event_id, network_id):
+        self.sms.append("neworder")
+        return True
+
+    def enqueue_slicktext_abandon(self, cart_id, network, payload):
+        self.sms.append("abandon")
+        return True
+
+    # carrinho
+    def get_network_id(self, network):
+        return NET
+
+    def get_checkout_by_code(self, code, account_id=None):
+        return CheckoutInfo(checkout_id=CHECKOUT, product_id=PROD_Y)
+
+    def insert_abandoned_cart(self, cart_data):
+        self.carts.append(cart_data)
+        return {"id": "cart-1", **cart_data}
+
+
+def _event(**kw) -> NormalizedEvent:
+    data = {
+        "network": NetworkType.PAGAMERICAN,
+        "network_id": NET,
+        "order_id": "ORD-1",
+        "action_type": ActionType.NEWORDER,
+        "product_id": PROD_Y,
+        "checkout_id": CHECKOUT,
+        "customer_email": "jane@example.com",
+        "lang": "en",
+    }
+    data.update(kw)
+    return NormalizedEvent(**data)
+
+
+def _processor(db, lead_router=None) -> EventProcessor:
+    p = EventProcessor(db, aweber_enabled=True, lead_router=lead_router)
+
+    async def _noop(event):
+        return None
+
+    p._enrich_affiliate = _noop
+    p._enrich_checkout = _noop
+    p.enqueue_redtrack_conversion = lambda event, event_id: None
+    return p
+
+
+def test_compra_com_seed_vai_pra_todos_os_canais():
+    db = FakeDB()
+    assert asyncio.run(_processor(db, router(seed())).process_event(_event()))
+    assert (db.nuyu, db.aweber, db.sms) == (["neworder"], ["neworder"], ["neworder"])
+
+
+def test_compra_sem_roteamento_igual_a_antes():
+    db = FakeDB()
+    asyncio.run(_processor(db).process_event(_event()))
+    assert (db.nuyu, db.aweber, db.sms) == (["neworder"], ["neworder"], ["neworder"])
+
+
+def test_compra_bloqueada_por_regra_em_um_canal():
+    # Nuyu só pra outro produto; email e sms catch-all
+    rows = [rule("email"), rule("sms"), rule("nuyu", product_id=PROD_Z)]
+    db = FakeDB()
+    asyncio.run(_processor(db, router(rows)).process_event(_event()))
+    assert db.nuyu == [] and db.aweber == ["neworder"] and db.sms == ["neworder"]
+
+
+def test_contexto_da_compra_usa_checkout_e_idioma_da_events():
+    rows = [rule("email", quantity=3, ticket="high", language="EN", niche_id=NICHE_X)]
+    db = FakeDB()
+    p = _processor(db, router(rows))
+    asyncio.run(p.process_event(_event()))
+    assert db.aweber == ["neworder"]
+    # Sem checkout: não casa regra de potes
+    db2 = FakeDB()
+    asyncio.run(_processor(db2, router(rows)).process_event(_event(checkout_id=None)))
+    assert db2.aweber == []
+
+
+def test_venda_reprocessada_nao_reenvia_em_nenhum_canal():
+    db = FakeDB({"id": "ev-1", "inserted": False})
+    asyncio.run(_processor(db, router(seed())).process_event(_event()))
+    assert (db.nuyu, db.aweber, db.sms) == ([], [], [])
+
+
+def test_falha_no_roteamento_deixa_passar():
+    class Quebrado(FakeDB):
+        def get_product_niche_id(self, product_id):
+            raise RuntimeError("supabase fora")
+
+    db = Quebrado()
+    asyncio.run(_processor(db, router([])).process_event(_event()))
+    assert db.nuyu == ["neworder"]
+
+
+# --- EventProcessor: carrinho --------------------------------------------------------
+
+_BG_CART = {
+    "emailaddress": "jane@example.com",
+    "name": "Jane",
+    "phone": "+15550100199",
+    "product_codename": "prod_front",
+    "country": "US",
+}
+
+
+def test_carrinho_grava_checkout_id():
+    db = FakeDB()
+    asyncio.run(_processor(db).process_buygoods_abandon_cart(dict(_BG_CART)))
+    assert db.carts[0]["checkout_id"] == CHECKOUT
+    assert db.carts[0]["product_id"] == PROD_Y
+
+
+def test_carrinho_com_seed_vai_pra_todos_os_canais():
+    db = FakeDB()
+    p = _processor(db, router(seed()))
+    p.slicktext_abandon_enabled = True
+    asyncio.run(p.process_buygoods_abandon_cart(dict(_BG_CART)))
+    assert (db.nuyu, db.aweber, db.sms) == (["abandon"], ["abandon"], ["abandon"])
+
+
+def test_carrinho_respeita_regra_por_canal():
+    # SMS de abandono só pra 6 potes; o carrinho é de 3
+    rows = [rule("email", "abandon"), rule("nuyu", "abandon"), rule("sms", "abandon", quantity=6)]
+    db = FakeDB()
+    p = _processor(db, router(rows))
+    p.slicktext_abandon_enabled = True
+    asyncio.run(p.process_buygoods_abandon_cart(dict(_BG_CART)))
+    assert db.nuyu == ["abandon"] and db.aweber == ["abandon"] and db.sms == []
+
+
+# --- SalesBound: regra na hora do envio ---------------------------------------------
+
+
+class SBRepo:
+    def __init__(self, event=None):
+        self.event = event
+        self.skipped = []
+
+    def get_event_routing_fields(self, event_id):
+        return self.event
+
+    def get_checkout_routing_dims(self, checkout_id):
+        return FakeDB().get_checkout_routing_dims(checkout_id)
+
+    def get_product_niche_id(self, product_id):
+        return NICHE_X if product_id else None
+
+    def get_network_id(self, network):
+        assert network == NetworkType.DIGISTORE24
+        return NET
+
+    def mark_sales_bound_lead_skipped(self, queue_id, reason):
+        self.skipped.append((queue_id, reason))
+
+
+_EV = {"network_id": NET, "product_id": PROD_Y, "checkout_id": CHECKOUT, "lang": None}
+
+
+def _row(event_id="ev-1", minutes_ago=5):
+    created = NOW - timedelta(minutes=minutes_ago)
+    return {"id": "q1", "order_id": "ABC", "event_id": event_id, "created_at": created.isoformat()}
+
+
+def _route(repo, rows, rules):
+    return worker.route_sales_bound_leads(repo, router(rules), rows, 60, now=NOW)
+
+
+def test_salesbound_seed_envia():
+    repo = SBRepo(_EV)
+    assert _route(repo, [_row()], seed()) == [_row()]
+    assert repo.skipped == []
+
+
+def test_salesbound_sem_regra_marca_skipped():
+    repo = SBRepo(_EV)
+    assert _route(repo, [_row()], [rule("salesbound", product_id=PROD_Z)]) == []
+    assert repo.skipped == [("q1", "roteamento: sem_regra")]
+
+
+def test_salesbound_espera_a_venda_ser_ligada():
+    repo = SBRepo(None)
+    assert _route(repo, [_row(event_id=None)], [rule("salesbound", product_id=PROD_Z)]) == []
+    assert repo.skipped == []  # continua pending
+
+
+def test_salesbound_sem_venda_depois_do_prazo_usa_so_a_rede():
+    repo = SBRepo(None)
+    velho = _row(event_id=None, minutes_ago=90)
+    # Regra por produto não casa sem a venda; catch-all da rede casa
+    assert _route(repo, [velho], [rule("salesbound", product_id=PROD_Y)]) == []
+    repo2 = SBRepo(None)
+    assert _route(repo2, [velho], [rule("salesbound", network_id=NET)]) == [velho]
+
+
+def test_salesbound_idioma_cai_no_checkout():
+    repo = SBRepo(_EV)
+    assert _route(repo, [_row()], [rule("salesbound", language="EN")]) == [_row()]
