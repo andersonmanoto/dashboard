@@ -41,9 +41,8 @@ def _order_date_now() -> str:
 def build_order_payload(event: NormalizedEvent, product_name: Optional[str] = None) -> dict:
     """
     Monta o JSON de um novo pedido (lead_type=neworder) no formato exigido
-    pela Nuyu. Uma linha de `events` (neworder) = um POST -- inclusive
-    upsells/orderbumps da mesma compra saem como leads separados, cada um
-    com seu próprio order_id.
+    pela Nuyu. Só o front (funnel_stage "Purchase") vira lead -- o filtro
+    fica no EventProcessor; upsells/orderbumps da mesma compra não saem.
 
     `product_name` é o nome canônico (products.name, resolvido pelo
     chamador via event.product_id) -- usado em vez do nome/variante que a

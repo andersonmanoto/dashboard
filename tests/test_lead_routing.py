@@ -273,6 +273,7 @@ def _event(**kw) -> NormalizedEvent:
         "checkout_id": CHECKOUT,
         "customer_email": "jane@example.com",
         "lang": "en",
+        "funnel_stage": "Purchase",
     }
     data.update(kw)
     return NormalizedEvent(**data)
@@ -294,6 +295,13 @@ def test_compra_com_seed_vai_pra_todos_os_canais():
     db = FakeDB()
     assert asyncio.run(_processor(db, router(seed())).process_event(_event()))
     assert (db.nuyu, db.aweber, db.sms) == (["neworder"], ["neworder"], ["neworder"])
+
+
+def test_upsell_nao_vai_pra_nuyu():
+    db = FakeDB()
+    for stage in ("Upsell", None):
+        asyncio.run(_processor(db, router(seed())).process_event(_event(funnel_stage=stage)))
+    assert db.nuyu == []
 
 
 def test_compra_sem_roteamento_igual_a_antes():

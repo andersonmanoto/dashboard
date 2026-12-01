@@ -440,12 +440,15 @@ class EventProcessor:
                     ctx_cache.append(self._order_context(event))
                 return ctx_cache[0]
 
-            # 5. Lead pra Nuyu: só neworder ao vivo, nunca teste nem backfill/retro
+            # 5. Lead pra Nuyu: só neworder ao vivo do front (funnel_stage
+            # "Purchase"), nunca teste nem backfill/retro. Upsell/downsell/
+            # orderbump é a mesma pessoa e duplicava o lead na Nuyu.
             if (
                 self.nuyu_lead_enabled
                 and inserted is not False
                 and not event.is_test
                 and event.action_type == ActionType.NEWORDER
+                and event.funnel_stage == "Purchase"
                 and self._routed(CHANNEL_NUYU, order_context, order_ctx)
             ):
                 product_name = self.db.get_product_name(event.product_id)

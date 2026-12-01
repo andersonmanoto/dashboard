@@ -13,7 +13,7 @@ se um lead entra na fila daquele canal:
   depois a de maior priority, depois a criada por último;
 - sem regra que case, ou canal inativo/inexistente: o lead não entra.
 
-O critério próprio de cada canal (Nuyu com upsell, AWeber BG/DS24 só front,
+O critério próprio de cada canal (Nuyu só front, AWeber BG/DS24 só front,
 listas do SMS/AWeber) continua no EventProcessor; a regra entra por cima.
 
 Com o roteamento desligado (LEAD_ROUTING_ENABLED=false, o padrão) tudo passa,
