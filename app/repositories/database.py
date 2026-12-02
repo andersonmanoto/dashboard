@@ -467,7 +467,7 @@ class DatabaseRepository:
         try:
             rows = (
                 self.client.table("events")
-                .select("id, network_id, product_id, checkout_id, lang")
+                .select("id, network_id, product_id, checkout_id, lang, funnel_stage, is_test")
                 .eq("id", str(event_id))
                 .limit(1)
                 .execute()

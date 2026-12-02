@@ -252,32 +252,35 @@ def _parse_created_at(value) -> datetime | None:
 
 def sales_bound_context(
     db_repo: DatabaseRepository, row: dict, wait_minutes: int, now: datetime
-) -> LeadContext | None:
+) -> LeadContext | str | None:
     """
-    Contexto de roteamento do IPN da SalesBound, ou None se ainda deve
-    esperar a venda. O IPN cru pode chegar antes do postback: enquanto a
-    linha não tem event_id (ligado por trigger), espera até `wait_minutes`;
-    depois disso é avaliado só com a rede (DigiStore24) e casa apenas regras
-    sem produto/nicho/potes/ticket/idioma.
+    Contexto de roteamento do IPN da SalesBound. Devolve:
+      - None: ainda espera a venda (IPN cru pode chegar antes do postback;
+        enquanto a linha não tem event_id, ligado por trigger, espera até
+        `wait_minutes`);
+      - str: motivo pra pular (sem venda depois do prazo, venda que não é
+        front -- upsell é o mesmo lead -- ou teste);
+      - LeadContext: venda front, segue pras regras do canal.
     """
     event = db_repo.get_event_routing_fields(row["event_id"]) if row.get("event_id") else None
-    if event:
-        dims = db_repo.get_checkout_routing_dims(event.get("checkout_id"))
-        return LeadContext(
-            lead_type=LEAD_NEWORDER,
-            network_id=event.get("network_id"),
-            niche_id=db_repo.get_product_niche_id(event.get("product_id")),
-            product_id=event.get("product_id"),
-            quantity=dims.get("quantity"),
-            ticket=dims.get("ticket"),
-            language=(event.get("lang") or "").strip() or dims.get("language"),
-        )
-    created_at = _parse_created_at(row.get("created_at"))
-    if created_at and now - created_at < timedelta(minutes=wait_minutes):
-        return None
+    if not event:
+        created_at = _parse_created_at(row.get("created_at"))
+        if created_at and now - created_at < timedelta(minutes=wait_minutes):
+            return None
+        return "sem_venda_ligada"
+    if event.get("is_test"):
+        return "venda_teste"
+    if event.get("funnel_stage") != "Purchase":
+        return f"nao_e_front ({event.get('funnel_stage') or 'sem etapa'})"
+    dims = db_repo.get_checkout_routing_dims(event.get("checkout_id"))
     return LeadContext(
         lead_type=LEAD_NEWORDER,
-        network_id=db_repo.get_network_id(NetworkType.DIGISTORE24),
+        network_id=event.get("network_id"),
+        niche_id=db_repo.get_product_niche_id(event.get("product_id")),
+        product_id=event.get("product_id"),
+        quantity=dims.get("quantity"),
+        ticket=dims.get("ticket"),
+        language=(event.get("lang") or "").strip() or dims.get("language"),
     )
 
 
@@ -289,10 +292,11 @@ def route_sales_bound_leads(
     now: datetime | None = None,
 ) -> list[dict]:
     """
-    Aplica as regras do canal salesbound na hora do envio. Devolve as linhas
-    que podem ser enviadas; as que não casam viram status 'skipped' (motivo
-    em last_error) e as que esperam a venda ficam pending pro próximo tick.
-    Falha no roteamento deixa passar (nunca segura lead por erro de infra).
+    Decide na hora do envio quais IPNs vão pra SalesBound: só venda front
+    (mesmo critério dos outros canais) e que case com as regras do canal
+    salesbound. As que não vão viram status 'skipped' (motivo em
+    last_error); as que esperam a venda ficam pending pro próximo tick.
+    Falha de infra no roteamento deixa passar (nunca segura lead por erro).
     """
     now = now or datetime.now(ZoneInfo("UTC"))
     to_send = []
@@ -301,6 +305,13 @@ def route_sales_bound_leads(
         try:
             lead_ctx = sales_bound_context(db_repo, row, wait_minutes, now)
             if lead_ctx is None:
+                continue
+            if isinstance(lead_ctx, str):
+                logger.info(
+                    f"SalesBound: lead {queue_id} pulado ({lead_ctx}) "
+                    f"| order_id={row.get('order_id')}"
+                )
+                db_repo.mark_sales_bound_lead_skipped(queue_id, lead_ctx)
                 continue
             decision = lead_router.decide(CHANNEL_SALESBOUND, lead_ctx)
         except Exception:

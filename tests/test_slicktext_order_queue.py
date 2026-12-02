@@ -28,27 +28,32 @@ def _event(**kw) -> NormalizedEvent:
         "order_id": "ORD-1",
         "action_type": ActionType.NEWORDER,
         "product_id": PRODUCT_COM_LISTA,
+        "funnel_stage": "Purchase",
     }
     data.update(kw)
     return NormalizedEvent(**data)
 
 
-# --- Critério (mesmo do trigger antigo) ----------------------------------------
+# --- Critério: só venda front (mesmo de todos os canais) -----------------------
 
 
 @pytest.mark.parametrize(
     "kw, entra",
     [
         ({}, True),
-        ({"is_upsell": True}, False),
         ({"is_test": True}, False),
         ({"action_type": ActionType.REFUND}, False),
-        # funnel_stage não importa: o trigger só olhava is_upsell
-        ({"funnel_stage": "Upsell 1"}, True),
+        # upsell/downsell/orderbump é o mesmo lead do front
+        ({"funnel_stage": "Up1"}, False),
+        ({"funnel_stage": "Orderbump"}, False),
+        # vale o funnel_stage do checkout, não a flag de upsell da rede
+        ({"funnel_stage": "Up1", "is_upsell": False}, False),
+        # checkout não cadastrado: sem etapa, não manda
+        ({"funnel_stage": None}, False),
     ],
 )
-def test_criterio_igual_ao_trigger(kw, entra):
-    assert EventProcessor._is_slicktext_order(_event(**kw)) is entra
+def test_so_venda_front(kw, entra):
+    assert EventProcessor._is_front_sale(_event(**kw)) is entra
 
 
 # --- Gate de lista + enqueue ------------------------------------------------------

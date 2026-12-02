@@ -297,11 +297,11 @@ def test_compra_com_seed_vai_pra_todos_os_canais():
     assert (db.nuyu, db.aweber, db.sms) == (["neworder"], ["neworder"], ["neworder"])
 
 
-def test_upsell_nao_vai_pra_nuyu():
+def test_upsell_nao_vai_pra_nenhum_canal():
     db = FakeDB()
-    for stage in ("Upsell", None):
+    for stage in ("Up1", "Orderbump", None):
         asyncio.run(_processor(db, router(seed())).process_event(_event(funnel_stage=stage)))
-    assert db.nuyu == []
+    assert (db.nuyu, db.aweber, db.sms) == ([], [], [])
 
 
 def test_compra_sem_roteamento_igual_a_antes():
@@ -407,7 +407,14 @@ class SBRepo:
         self.skipped.append((queue_id, reason))
 
 
-_EV = {"network_id": NET, "product_id": PROD_Y, "checkout_id": CHECKOUT, "lang": None}
+_EV = {
+    "network_id": NET,
+    "product_id": PROD_Y,
+    "checkout_id": CHECKOUT,
+    "lang": None,
+    "funnel_stage": "Purchase",
+    "is_test": False,
+}
 
 
 def _row(event_id="ev-1", minutes_ago=5):
@@ -437,13 +444,25 @@ def test_salesbound_espera_a_venda_ser_ligada():
     assert repo.skipped == []  # continua pending
 
 
-def test_salesbound_sem_venda_depois_do_prazo_usa_so_a_rede():
+def test_salesbound_sem_venda_depois_do_prazo_marca_skipped():
+    # Sem a venda não dá pra saber se é front: não envia
     repo = SBRepo(None)
     velho = _row(event_id=None, minutes_ago=90)
-    # Regra por produto não casa sem a venda; catch-all da rede casa
-    assert _route(repo, [velho], [rule("salesbound", product_id=PROD_Y)]) == []
-    repo2 = SBRepo(None)
-    assert _route(repo2, [velho], [rule("salesbound", network_id=NET)]) == [velho]
+    assert _route(repo, [velho], seed()) == []
+    assert repo.skipped == [("q1", "sem_venda_ligada")]
+
+
+@pytest.mark.parametrize("stage", ["Up1", "Dw1", "Orderbump", None])
+def test_salesbound_upsell_marca_skipped(stage):
+    repo = SBRepo({**_EV, "funnel_stage": stage})
+    assert _route(repo, [_row()], seed()) == []
+    assert repo.skipped == [("q1", f"nao_e_front ({stage or 'sem etapa'})")]
+
+
+def test_salesbound_venda_teste_marca_skipped():
+    repo = SBRepo({**_EV, "is_test": True})
+    assert _route(repo, [_row()], seed()) == []
+    assert repo.skipped == [("q1", "venda_teste")]
 
 
 def test_salesbound_idioma_cai_no_checkout():

@@ -159,15 +159,18 @@ class EventProcessor:
             return True
 
     @staticmethod
-    def _is_slicktext_order(event: NormalizedEvent) -> bool:
+    def _is_front_sale(event: NormalizedEvent) -> bool:
         """
-        Venda que vira SMS. Mesmo critério do antigo trigger
-        trg_enqueue_slicktext: neworder, não upsell, não teste.
+        Venda que vira lead em qualquer canal (AWeber, SMS, Nuyu; a SalesBound
+        aplica o mesmo critério no envio): venda nova, não teste, do front
+        (funnel_stage "Purchase", inclui os checkouts calls_* da BuyGoods).
+        Upsell/downsell/orderbump é a mesma pessoa do front, não é lead novo.
+        Checkout não cadastrado (sem funnel_stage) não manda até cadastrar.
         """
         return (
             event.action_type == ActionType.NEWORDER
-            and not event.is_upsell
             and not event.is_test
+            and event.funnel_stage == "Purchase"
         )
 
     def _enqueue_slicktext_order(self, event: NormalizedEvent, event_id) -> None:
@@ -336,21 +339,18 @@ class EventProcessor:
     @classmethod
     def _is_aweber_order(cls, event: NormalizedEvent) -> bool:
         """
-        Venda que vira lead na lista New Order do AWeber. PagAmerican: toda
-        venda nova (comportamento original). BuyGoods e DigiStore24: só o
-        front (funnel_stage "Purchase", inclui os checkouts calls_* da
-        BuyGoods) -- upsell e downsell são a mesma pessoa e só gerariam
-        chamadas a mais, igual à integração nativa de cada rede que este
-        fluxo substitui.
+        Venda que vira lead na lista New Order do AWeber: só o front
+        (_is_front_sale), nas redes com AWeber (PagAmerican, BuyGoods,
+        DigiStore24).
         """
-        if event.is_test or event.action_type != ActionType.NEWORDER:
-            return False
         network = cls._network_value(event.network)
-        if network == NetworkType.PAGAMERICAN.value:
-            return True
-        if network in (NetworkType.BUYGOODS.value, NetworkType.DIGISTORE24.value):
-            return event.funnel_stage == "Purchase"
-        return False
+        if network not in (
+            NetworkType.PAGAMERICAN.value,
+            NetworkType.BUYGOODS.value,
+            NetworkType.DIGISTORE24.value,
+        ):
+            return False
+        return cls._is_front_sale(event)
 
     @staticmethod
     def _network_value(network):
@@ -440,15 +440,13 @@ class EventProcessor:
                     ctx_cache.append(self._order_context(event))
                 return ctx_cache[0]
 
-            # 5. Lead pra Nuyu: só neworder ao vivo do front (funnel_stage
-            # "Purchase"), nunca teste nem backfill/retro. Upsell/downsell/
-            # orderbump é a mesma pessoa e duplicava o lead na Nuyu.
+            # 5. Lead pra Nuyu: só venda front ao vivo (_is_front_sale), nunca
+            # backfill/retro. Upsell/downsell/orderbump é a mesma pessoa e
+            # duplicava o lead na Nuyu.
             if (
                 self.nuyu_lead_enabled
                 and inserted is not False
-                and not event.is_test
-                and event.action_type == ActionType.NEWORDER
-                and event.funnel_stage == "Purchase"
+                and self._is_front_sale(event)
                 and self._routed(CHANNEL_NUYU, order_context, order_ctx)
             ):
                 product_name = self.db.get_product_name(event.product_id)
@@ -484,7 +482,7 @@ class EventProcessor:
             if (
                 self.slicktext_order_enabled
                 and inserted is not False
-                and self._is_slicktext_order(event)
+                and self._is_front_sale(event)
                 and self._routed(CHANNEL_SMS, order_context, order_ctx)
             ):
                 self._enqueue_slicktext_order(event, event_id)

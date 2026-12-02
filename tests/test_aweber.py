@@ -153,8 +153,12 @@ def test_buygoods_so_front_neworder_ao_vivo_vira_lead():
     assert not ok(_buygoods_event(action_type="refund"))
     assert not ok(_buygoods_event(action_type="chargeback"))
     assert not ok(_buygoods_event(is_test="1"))
-    # PagAmerican segue mandando toda venda nova
-    assert ok(_order_event())
+    # PagAmerican: também só o front
+    pag = _order_event()
+    pag.funnel_stage = "Purchase"  # vem do _enrich_checkout no fluxo real
+    assert ok(pag)
+    pag.funnel_stage = "Up1"
+    assert not ok(pag)
 
 
 class FakeCheckout:
