@@ -11,7 +11,7 @@ import httpx
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../app")))
 
 from app import worker  # noqa: E402
-from app.routers.webhooks import sales_bound_queue_row  # noqa: E402
+from app.routers.webhooks import is_digistore24_upsell, sales_bound_queue_row  # noqa: E402
 
 # Mesmo formato do IPN "Generic" (Orders by customers / Payment) que já chega
 # no /digistore24/order-contact.
@@ -47,6 +47,16 @@ def test_linha_separa_campos_pra_consulta():
     assert row["product_id"] == "775529"
     assert row["payload"]["last_name"] == "Müller"
     assert row["payload"]["custom"] == ""
+
+
+def test_upsell_da_digistore_nao_entra_na_fila():
+    # IPN real de Up1/Up2 (7Y6LZRST1/2): upsell_no 1, 2; front vem com 0
+    assert is_digistore24_upsell({"upsell_no": "1", "upsell_path": "y"})
+    assert is_digistore24_upsell({"upsell_no": "2"})
+    assert is_digistore24_upsell({"order_type": "upsell", "upsell_no": "0"})
+    assert not is_digistore24_upsell({"upsell_no": "0"})
+    assert not is_digistore24_upsell({"upsell_no": ""})
+    assert not is_digistore24_upsell(_FIELDS)
 
 
 def test_telefone_do_ipn_generic_1_6():

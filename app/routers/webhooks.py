@@ -549,6 +549,17 @@ async def webhook_digistore24_order_contact(
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+def is_digistore24_upsell(payload: dict) -> bool:
+    """
+    Mesma regra do normalizer da DigiStore24: upsell se order_type for
+    "upsell" ou upsell_no diferente de 0. Upsell é o mesmo lead do front.
+    """
+    return (
+        str(payload.get("order_type") or "").strip().lower() == "upsell"
+        or str(payload.get("upsell_no") or "0").strip() not in ("", "0")
+    )
+
+
 def sales_bound_queue_row(raw_body: bytes, content_type: str | None) -> dict:
     """
     Linha da sales_bound_lead_queue. raw_body é guardado byte a byte
@@ -610,7 +621,8 @@ async def webhook_digistore24_salesbound(
 ) -> PlainTextResponse:
     """
     IPN "Generic" da DigiStore24 que antes ia direto pra SalesBound
-    (level7labs). Só grava o corpo cru na sales_bound_lead_queue; o cron
+    (level7labs). Upsell é descartado aqui (só venda front entra). O resto
+    só grava o corpo cru na sales_bound_lead_queue; o cron
     cron_send_sales_bound_leads reenvia idêntico pra SalesBound. Sem mapear
     campo: a SalesBound lê o formato da DigiStore, e o IPN não tem senha
     (sem sha_sign pra preservar).
@@ -622,6 +634,14 @@ async def webhook_digistore24_salesbound(
         row = sales_bound_queue_row(
             await request.body(), request.headers.get("content-type")
         )
+        if is_digistore24_upsell(row["payload"]):
+            # Upsell nem entra na fila (mesmo padrão de JVZoo/BuyGoods). "OK"
+            # pra DigiStore não retentar.
+            logger.info(
+                f"SalesBound: upsell ignorado | order_id={row['order_id']} "
+                f"| upsell_no={row['payload'].get('upsell_no')}"
+            )
+            return PlainTextResponse("OK")
         db_async = await get_inbox_supabase(settings)
         await db_async.table("sales_bound_lead_queue").insert(row).execute()
         logger.info(
