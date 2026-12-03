@@ -920,11 +920,15 @@ class DatabaseRepository:
             return []
 
     def mark_sales_bound_lead_sent(self, queue_id: str) -> None:
+        # Limpa last_error: falha de uma tentativa anterior (403, rede) não é
+        # erro de lead que acabou enviado.
         try:
             now = datetime.now(timezone.utc).isoformat()
             (
                 self.client.table("sales_bound_lead_queue")
-                .update({"status": "sent", "sent_at": now, "updated_at": now})
+                .update(
+                    {"status": "sent", "sent_at": now, "updated_at": now, "last_error": None}
+                )
                 .eq("id", queue_id)
                 .execute()
             )
