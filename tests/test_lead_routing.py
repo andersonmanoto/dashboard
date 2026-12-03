@@ -397,7 +397,7 @@ _JVZ_IPN = {
     "ctransreceipt": "AP-1",
     "cverify": "ABCDEF12",
 }
-_SB = frozenset({"JVZoo", "BuyGoods"})
+_SB = frozenset({"JVZoo", "BuyGoods", "DigiStore24"})
 
 
 def _sb_processor(db, lead_router=None, networks=_SB) -> EventProcessor:
@@ -462,9 +462,41 @@ def test_carrinho_buygoods_sem_url_nao_vai():
     assert db.salesbound == []
 
 
+_DS_CART = {
+    "order_id": "CART-123",
+    "email": "jane@example.com",
+    "first_name": "Jane",
+    "last_name": "Müller",
+    "phone_no": "+15550100199",
+    "product_id": "775529",
+}
+
+
+def test_carrinho_digistore_vai_pra_salesbound():
+    from urllib.parse import parse_qsl
+
+    db = FakeDB()
+    asyncio.run(_sb_processor(db, router(seed())).process_digistore24_abandon_cart(dict(_DS_CART)))
+    [row] = db.salesbound
+    assert row["network"] == "DigiStore24" and row["lead_type"] == "abandon"
+    assert row["abandoned_cart_id"] == "cart-1"
+    assert dict(parse_qsl(row["raw_body"].encode("latin-1").decode("ascii"))) == _DS_CART
+
+
+def test_carrinho_digistore_respeita_regra_e_url():
+    db = FakeDB()
+    rows = [rule("salesbound", "abandon", product_id=PROD_Z)]
+    asyncio.run(_sb_processor(db, router(rows)).process_digistore24_abandon_cart(dict(_DS_CART)))
+    asyncio.run(_sb_processor(db, networks=frozenset({"BuyGoods"})).process_digistore24_abandon_cart(dict(_DS_CART)))
+    assert db.salesbound == []
+
+
 def test_route_sales_bound_deixa_jvzoo_buygoods_passar_direto():
     repo = SBRepo(event=None)
-    rows = [{"id": "q1", "network": "BuyGoods", "lead_type": "abandon", "created_at": None}]
+    rows = [
+        {"id": "q1", "network": "BuyGoods", "lead_type": "abandon", "created_at": None},
+        {"id": "q2", "network": "DigiStore24", "lead_type": "abandon", "created_at": None},
+    ]
     sent = worker.route_sales_bound_leads(repo, router([]), rows, 60, NOW)
     assert sent == rows and repo.skipped == []
 

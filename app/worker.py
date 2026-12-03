@@ -310,8 +310,11 @@ def route_sales_bound_leads(
     to_send = []
     for row in pending:
         queue_id = row["id"]
-        if (row.get("network") or "DigiStore24") != "DigiStore24":
-            # JVZoo/BuyGoods: front e regras já decididos no enfileiramento
+        if (row.get("network") or "DigiStore24") != "DigiStore24" or (
+            row.get("lead_type") == "abandon"
+        ):
+            # JVZoo/BuyGoods e carrinho da DigiStore24: enfileirados pelo
+            # EventProcessor, front e regras já decididos lá
             to_send.append(row)
             continue
         try:

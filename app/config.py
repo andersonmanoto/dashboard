@@ -186,10 +186,10 @@ class Settings(BaseSettings):
     @property
     def sales_bound_enqueue_networks(self) -> frozenset[str]:
         """
-        Redes que o EventProcessor enfileira pra SalesBound. A DigiStore24
-        fica de fora: chega pelo IPN cru do /digistore24/salesbound.
+        Redes que o EventProcessor enfileira pra SalesBound. Da DigiStore24
+        só o carrinho: a venda chega pelo IPN cru do /digistore24/salesbound.
         """
-        return frozenset(self.sales_bound_url_by_network) - {"DigiStore24"}
+        return frozenset(self.sales_bound_url_by_network)
 
     # AWeber (leads da PagAmerican, da BuyGoods e da DigiStore24: vendas e
     # carrinhos abandonados). Os tokens OAuth ficam na tabela aweber_oauth_tokens, não

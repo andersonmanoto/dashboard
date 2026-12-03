@@ -98,9 +98,9 @@ class EventProcessor:
             sales_bound_networks (Optional[frozenset[str]]): redes
                 (NetworkType.value) cujo payload original vai pra
                 sales_bound_lead_queue (JVZoo: venda front; BuyGoods: venda
-                front e carrinho). Vazio por padrão: só a API e o worker
-                ligam, nunca backfill/retro. A DigiStore24 não passa por
-                aqui (IPN próprio em /digistore24/salesbound).
+                front e carrinho; DigiStore24: só carrinho, a venda tem IPN
+                próprio em /digistore24/salesbound). Vazio por padrão: só a
+                API e o worker ligam, nunca backfill/retro.
         """
         self.db = db_repo
         self.slack = slack_service
@@ -558,9 +558,11 @@ class EventProcessor:
                 self._enqueue_slicktext_order(event, event_id)
 
             # 8. SalesBound (JVZoo/BuyGoods): payload original da rede, só
-            # venda front nova, mesmo critério dos outros canais.
+            # venda front nova, mesmo critério dos outros canais. A venda da
+            # DigiStore24 tem IPN próprio (/digistore24/salesbound).
             if (
                 self._network_value(event.network) in self.sales_bound_networks
+                and self._network_value(event.network) != NetworkType.DIGISTORE24.value
                 and inserted is not False
                 and self._is_front_sale(event)
                 and self._routed(CHANNEL_SALESBOUND, order_context, order_ctx)
@@ -1091,6 +1093,23 @@ class EventProcessor:
                     cart_data,
                     result,
                     NetworkType.DIGISTORE24,
+                )
+
+            if (
+                result
+                and NetworkType.DIGISTORE24.value in self.sales_bound_networks
+                and self._routed_cart(CHANNEL_SALESBOUND, cart_data)
+            ):
+                # Mesma URL da venda DS24 (Douglas, 03/12: "abandono segue o
+                # mesmo padrão de neworder"); a SalesBound ainda vai dizer se
+                # o carrinho precisa de outro endpoint.
+                await asyncio.to_thread(
+                    self._enqueue_sales_bound_abandon,
+                    cart_data,
+                    result,
+                    NetworkType.DIGISTORE24,
+                    payload,
+                    "utf-8",
                 )
 
             return bool(result)
