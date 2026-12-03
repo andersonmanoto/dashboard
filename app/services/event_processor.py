@@ -411,13 +411,14 @@ class EventProcessor:
         """
         Venda que vira lead na lista New Order do AWeber: só o front
         (_is_front_sale), nas redes com AWeber (PagAmerican, BuyGoods,
-        DigiStore24).
+        DigiStore24, JVZoo).
         """
         network = cls._network_value(event.network)
         if network not in (
             NetworkType.PAGAMERICAN.value,
             NetworkType.BUYGOODS.value,
             NetworkType.DIGISTORE24.value,
+            NetworkType.JVZOO.value,
         ):
             return False
         return cls._is_front_sale(event)

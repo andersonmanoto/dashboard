@@ -1,10 +1,10 @@
 """
-Leads da PagAmerican, da BuyGoods e da DigiStore24 pras listas do AWeber (POST /subscribers),
+Leads da PagAmerican, da BuyGoods, da DigiStore24 e da JVZoo pras listas do AWeber (POST /subscribers),
 com OAuth.
 
 As funções build_* montam o corpo do subscriber que vai pra
 aweber_lead_queue (chamadas pelo EventProcessor). Cada lead leva a tag da
-rede de origem ("pagamerican" / "buygoods" / "digistore24") e a da oferta ("offer-<código>").
+rede de origem ("pagamerican" / "buygoods" / "digistore24" / "jvzoo") e a da oferta ("offer-<código>").
 AWeberAPI é usada só pelo cron do worker: envia os pendentes e renova o
 access token (~2h), que fica na tabela aweber_oauth_tokens.
 """
@@ -35,6 +35,7 @@ NETWORK_TAGS = {
     "PagAmerican": "pagamerican",
     "BuyGoods": "buygoods",
     "DigiStore24": "digistore24",
+    "JVZoo": "jvzoo",
 }
 
 
@@ -68,8 +69,8 @@ def _subscriber(
 
 def build_order_subscriber(event) -> Optional[dict]:
     """
-    Subscriber de uma venda (evento normalizado), PagAmerican, BuyGoods ou
-    DigiStore24.
+    Subscriber de uma venda (evento normalizado), PagAmerican, BuyGoods,
+    DigiStore24 ou JVZoo.
     None se sem email ou rede sem envio pro AWeber.
     """
     network = getattr(event.network, "value", event.network)
@@ -111,6 +112,16 @@ def build_order_subscriber(event) -> Optional[dict]:
             name=event.customer_name,
             offer_code=event.order_details.external_checkout_code,
             utm_source=payload.get("utm_source"),
+        )
+
+    if network == "JVZoo":
+        # JVZIPN: o código da oferta é o product_id da JVZoo (checkout_code
+        # dela). O IPN não manda IP nem utm.
+        return _subscriber(
+            network,
+            email=event.customer_email,
+            name=event.customer_name,
+            offer_code=event.order_details.external_checkout_code,
         )
 
     return None

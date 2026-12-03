@@ -404,3 +404,28 @@ def test_401_renova_token_e_tenta_de_novo():
     assert calls == ["Bearer old", "Bearer new"]
     # refresh sem refresh_token novo mantém o antigo
     assert db.saved == ("new", "r1")
+
+
+def test_jvzoo_vai_pro_aweber_so_front():
+    from models.enums import ActionType, NetworkType
+    from models.schemas import NormalizedEvent, OrderDetails
+
+    ev = NormalizedEvent(
+        network=NetworkType.JVZOO,
+        order_id="AP-1",
+        action_type=ActionType.NEWORDER,
+        customer_email="Jane@Example.com",
+        customer_name="Jane Doe",
+        funnel_stage="Purchase",
+        order_details=OrderDetails(external_checkout_code="412345"),
+        payload={"cverify": "X"},
+    )
+    assert EventProcessor._is_aweber_order(ev)
+    assert build_order_subscriber(ev) == {
+        "email": "jane@example.com",
+        "update_existing": "true",
+        "name": "Jane Doe",
+        "tags": ["jvzoo", "offer-412345"],
+    }
+    ev.funnel_stage = "Up1"
+    assert not EventProcessor._is_aweber_order(ev)
