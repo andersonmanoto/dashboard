@@ -20,10 +20,12 @@ from services.redtrack_conversion_service import (
     is_new_sale,
 )
 from services.nuyu_service import build_abandoned_cart_payload, build_order_payload
+from services import sales_bound_service
 from services.lead_routing import (
     ALLOW_ALL,
     CHANNEL_EMAIL,
     CHANNEL_NUYU,
+    CHANNEL_SALESBOUND,
     CHANNEL_SMS,
     LEAD_ABANDON,
     LEAD_NEWORDER,
@@ -57,6 +59,7 @@ class EventProcessor:
         slicktext_abandon_enabled: bool = False,
         slicktext_order_enabled: bool = True,
         lead_router: Optional[LeadRouter] = None,
+        sales_bound_networks: Optional[frozenset[str]] = None,
     ):
         """
         Inicializa o processador.
@@ -92,6 +95,12 @@ class EventProcessor:
                 (lead_channel_rules) aplicadas por cima do critério de cada
                 canal. None = sem roteamento (tudo passa), o padrão de
                 scripts de retro/backfill.
+            sales_bound_networks (Optional[frozenset[str]]): redes
+                (NetworkType.value) cujo payload original vai pra
+                sales_bound_lead_queue (JVZoo: venda front; BuyGoods: venda
+                front e carrinho). Vazio por padrão: só a API e o worker
+                ligam, nunca backfill/retro. A DigiStore24 não passa por
+                aqui (IPN próprio em /digistore24/salesbound).
         """
         self.db = db_repo
         self.slack = slack_service
@@ -107,6 +116,7 @@ class EventProcessor:
         self.slicktext_abandon_enabled = slicktext_abandon_enabled
         self.slicktext_order_enabled = slicktext_order_enabled
         self.router = lead_router or ALLOW_ALL
+        self.sales_bound_networks = sales_bound_networks or frozenset()
 
     # --- Roteamento por canal ---------------------------------------------
 
@@ -201,6 +211,66 @@ class EventProcessor:
                 logger.warning(f"Venda NÃO enfileirada pro SlickText ({context})")
         except Exception:
             logger.exception(f"Falha ao enfileirar venda SlickText ({context})")
+
+    def _enqueue_sales_bound_order(self, event: NormalizedEvent, event_id) -> None:
+        """
+        Venda pra sales_bound_lead_queue com o payload original da rede. Na
+        JVZoo só o JVZIPN (o postback S2S é outro formato). Nunca derruba o
+        processamento da venda.
+        """
+        context = f"order {event.order_id}"
+        network = self._network_value(event.network)
+        payload = event.payload or {}
+        try:
+            if not payload:
+                logger.warning(f"Venda sem payload: SalesBound não enfileirada ({context})")
+                return
+            if network == NetworkType.JVZOO.value and not sales_bound_service.is_jvzoo_ipn(
+                payload
+            ):
+                logger.info(f"JVZoo sem JVZIPN (postback S2S): SalesBound pula ({context})")
+                return
+            row = sales_bound_service.build_row(
+                network=network,
+                lead_type=LEAD_NEWORDER,
+                payload=payload,
+                event_id=self._normalize_uuid(event_id),
+                order_id=event.order_id,
+                email=event.customer_email,
+                phone=event.customer_phone,
+                product_id=event.order_details.external_product_id,
+                event=self._network_value(event.action_type),
+            )
+            if self.db.enqueue_sales_bound_lead(row):
+                logger.info(f"Venda enfileirada pra SalesBound ({network}) | {context}")
+            else:
+                logger.warning(f"Venda NÃO enfileirada pra SalesBound ({context})")
+        except Exception:
+            logger.exception(f"Falha ao enfileirar venda SalesBound ({context})")
+
+    def _enqueue_sales_bound_abandon(
+        self, cart_data: dict, cart: dict, network: NetworkType, payload: dict, encoding: str
+    ) -> None:
+        """Carrinho abandonado pra sales_bound_lead_queue (payload original)."""
+        context = f"abandon {cart_data.get('customer_email')}"
+        try:
+            row = sales_bound_service.build_row(
+                network=network.value,
+                lead_type=LEAD_ABANDON,
+                payload=payload,
+                encoding=encoding,
+                abandoned_cart_id=cart.get("id"),
+                email=cart_data.get("customer_email"),
+                phone=cart_data.get("customer_phone"),
+                product_id=cart_data.get("product_codename"),
+                event=cart_data.get("action_type"),
+            )
+            if self.db.enqueue_sales_bound_lead(row):
+                logger.info(f"Abandono enfileirado pra SalesBound ({network.value}) | {context}")
+            else:
+                logger.warning(f"Abandono NÃO enfileirado pra SalesBound ({context})")
+        except Exception:
+            logger.exception(f"Falha ao enfileirar abandono SalesBound ({context})")
 
     def _enqueue_nuyu_lead(
         self,
@@ -487,7 +557,17 @@ class EventProcessor:
             ):
                 self._enqueue_slicktext_order(event, event_id)
 
-            # 8. Purchase pro RedTrack (só front, só afiliado interno)
+            # 8. SalesBound (JVZoo/BuyGoods): payload original da rede, só
+            # venda front nova, mesmo critério dos outros canais.
+            if (
+                self._network_value(event.network) in self.sales_bound_networks
+                and inserted is not False
+                and self._is_front_sale(event)
+                and self._routed(CHANNEL_SALESBOUND, order_context, order_ctx)
+            ):
+                self._enqueue_sales_bound_order(event, event_id)
+
+            # 9. Purchase pro RedTrack (só front, só afiliado interno)
             self.enqueue_redtrack_conversion(event, event_id)
 
             return True
@@ -911,6 +991,21 @@ class EventProcessor:
                     cart_data,
                     result,
                     NetworkType.BUYGOODS,
+                )
+
+            if (
+                result
+                and NetworkType.BUYGOODS.value in self.sales_bound_networks
+                and self._routed_cart(CHANNEL_SALESBOUND, cart_data)
+            ):
+                # Mesmo charset em que a rota decodificou o corpo
+                await asyncio.to_thread(
+                    self._enqueue_sales_bound_abandon,
+                    cart_data,
+                    result,
+                    NetworkType.BUYGOODS,
+                    payload,
+                    "iso-8859-1",
                 )
 
             return bool(result)

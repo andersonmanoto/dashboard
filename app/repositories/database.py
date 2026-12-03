@@ -866,18 +866,54 @@ class DatabaseRepository:
         except Exception as e:
             logger.error(f"Erro ao marcar lead da Nuyu {queue_id} como falho: {e}")
 
-    def fetch_pending_sales_bound_leads(self, limit: int = 50) -> list[dict]:
+    def enqueue_sales_bound_lead(self, row: dict, max_retries: int = 3) -> Optional[dict]:
+        """
+        Insere um lead de JVZoo/BuyGoods na sales_bound_lead_queue (linha já
+        montada por services.sales_bound_service). Mesmo retry da Nuyu.
+        """
+        for attempt in range(1, max_retries + 1):
+            try:
+                response = (
+                    self.client.table("sales_bound_lead_queue").insert(row).execute()
+                )
+                return response.data[0] if response.data else None
+            except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError) as exc:
+                if attempt == max_retries:
+                    logger.error(
+                        f"Erro ao enfileirar lead da SalesBound: esgotou {max_retries} "
+                        f"tentativas ({type(exc).__name__}): {exc}"
+                    )
+                    return None
+                wait = 2**attempt
+                logger.warning(
+                    f"Erro ao enfileirar lead da SalesBound: tentativa {attempt}/"
+                    f"{max_retries} falhou ({type(exc).__name__}). "
+                    f"Retentando em {wait}s..."
+                )
+                time.sleep(wait)
+            except Exception as e:
+                logger.error(f"Erro ao enfileirar lead da SalesBound: {e}")
+                return None
+        return None
+
+    def fetch_pending_sales_bound_leads(
+        self, networks: Optional[list[str]] = None, limit: int = 50
+    ) -> list[dict]:
+        """Pendentes da SalesBound, só das redes com URL configurada."""
+        if networks is not None and not networks:
+            return []
         try:
-            response = (
+            query = (
                 self.client.table("sales_bound_lead_queue")
                 .select(
-                    "id, raw_body, content_type, order_id, attempts, event_id, created_at"
+                    "id, raw_body, content_type, order_id, attempts, event_id, "
+                    "created_at, network, lead_type"
                 )
                 .eq("status", "pending")
-                .order("created_at")
-                .limit(limit)
-                .execute()
             )
+            if networks is not None:
+                query = query.in_("network", list(networks))
+            response = query.order("created_at").limit(limit).execute()
             return response.data or []
         except Exception as e:
             logger.error(f"Erro ao buscar fila de leads da SalesBound: {e}")

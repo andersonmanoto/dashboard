@@ -212,6 +212,7 @@ class FakeDB:
         self.rpc_result = rpc_result or {"id": "ev-1", "inserted": True}
         self.nuyu, self.aweber, self.sms = [], [], []
         self.carts = []
+        self.salesbound = []
 
     # roteamento
     def get_checkout_routing_dims(self, checkout_id):
@@ -250,6 +251,10 @@ class FakeDB:
     def enqueue_slicktext_abandon(self, cart_id, network, payload):
         self.sms.append("abandon")
         return True
+
+    def enqueue_sales_bound_lead(self, row):
+        self.salesbound.append(row)
+        return {"id": "sb"}
 
     # carrinho
     def get_network_id(self, network):
@@ -380,6 +385,88 @@ def test_carrinho_respeita_regra_por_canal():
     p.slicktext_abandon_enabled = True
     asyncio.run(p.process_buygoods_abandon_cart(dict(_BG_CART)))
     assert db.nuyu == ["abandon"] and db.aweber == ["abandon"] and db.sms == []
+
+
+# --- SalesBound: JVZoo e BuyGoods enfileirados pelo processor -----------------------
+
+_JVZ_IPN = {
+    "ccustname": "Jane Doe",
+    "ccustemail": "jane@example.com",
+    "cproditem": "412345",
+    "ctransaction": "SALE",
+    "ctransreceipt": "AP-1",
+    "cverify": "ABCDEF12",
+}
+_SB = frozenset({"JVZoo", "BuyGoods"})
+
+
+def _sb_processor(db, lead_router=None, networks=_SB) -> EventProcessor:
+    p = _processor(db, lead_router)
+    p.sales_bound_networks = networks
+    return p
+
+
+def test_jvzoo_front_vai_pra_salesbound_com_payload_original():
+    from urllib.parse import parse_qsl
+
+    db = FakeDB()
+    ev = _event(network=NetworkType.JVZOO, order_id="AP-1", payload=dict(_JVZ_IPN))
+    asyncio.run(_sb_processor(db, router(seed())).process_event(ev))
+    [row] = db.salesbound
+    assert row["network"] == "JVZoo" and row["lead_type"] == "neworder"
+    assert row["event_id"] == "ev-1" and row["order_id"] == "AP-1"
+    assert row["content_type"] == "application/x-www-form-urlencoded"
+    assert dict(parse_qsl(row["raw_body"])) == _JVZ_IPN
+
+
+def test_salesbound_pula_upsell_postback_s2s_e_rede_desligada():
+    db = FakeDB()
+    p = _sb_processor(db, router(seed()))
+    # upsell
+    asyncio.run(p.process_event(_event(network=NetworkType.JVZOO, payload=dict(_JVZ_IPN), funnel_stage="Up1")))
+    # postback S2S (GET), sem cverify
+    asyncio.run(p.process_event(_event(network=NetworkType.JVZOO, payload={"transaction_id": "X"})))
+    # reprocessada
+    db_re = FakeDB({"id": "ev-1", "inserted": False})
+    asyncio.run(_sb_processor(db_re).process_event(_event(network=NetworkType.JVZOO, payload=dict(_JVZ_IPN))))
+    # rede sem URL (processor padrão de backfill)
+    asyncio.run(_processor(db).process_event(_event(network=NetworkType.JVZOO, payload=dict(_JVZ_IPN))))
+    # DigiStore24 tem IPN próprio
+    asyncio.run(p.process_event(_event(network=NetworkType.DIGISTORE24, payload={"order_id": "D"})))
+    assert db.salesbound == [] and db_re.salesbound == []
+
+
+def test_salesbound_respeita_regra_do_canal():
+    rows = [rule("salesbound", product_id=PROD_Z)]
+    db = FakeDB()
+    asyncio.run(_sb_processor(db, router(rows)).process_event(
+        _event(network=NetworkType.BUYGOODS, payload={"order_id": "B1"})
+    ))
+    assert db.salesbound == []
+
+
+def test_carrinho_buygoods_vai_pra_salesbound_em_latin1():
+    db = FakeDB()
+    cart = dict(_BG_CART, name="José Müller")
+    asyncio.run(_sb_processor(db, router(seed())).process_buygoods_abandon_cart(cart))
+    [row] = db.salesbound
+    assert row["network"] == "BuyGoods" and row["lead_type"] == "abandon"
+    assert row["abandoned_cart_id"] == "cart-1" and "event_id" not in row
+    # Mesmo charset da rota (/buygoods/abandon decodifica iso-8859-1)
+    assert "name=Jos%E9+M%FCller" in row["raw_body"]
+
+
+def test_carrinho_buygoods_sem_url_nao_vai():
+    db = FakeDB()
+    asyncio.run(_sb_processor(db, networks=frozenset({"JVZoo"})).process_buygoods_abandon_cart(dict(_BG_CART)))
+    assert db.salesbound == []
+
+
+def test_route_sales_bound_deixa_jvzoo_buygoods_passar_direto():
+    repo = SBRepo(event=None)
+    rows = [{"id": "q1", "network": "BuyGoods", "lead_type": "abandon", "created_at": None}]
+    sent = worker.route_sales_bound_leads(repo, router([]), rows, 60, NOW)
+    assert sent == rows and repo.skipped == []
 
 
 # --- SalesBound: regra na hora do envio ---------------------------------------------

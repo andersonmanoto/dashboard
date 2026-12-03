@@ -139,6 +139,7 @@ async def startup(ctx):
         aweber_enabled=settings.aweber_enabled,
         slicktext_abandon_enabled=True,
         lead_router=lead_router,
+        sales_bound_networks=settings.sales_bound_enqueue_networks,
     )
 
     logger.info("Worker pronto e conectado ao Redis.")
@@ -235,9 +236,16 @@ async def cron_send_nuyu_leads(ctx):
     logger.info(f"{len(pending)} lead(s) processado(s) pra Nuyu.")
 
 
-def sales_bound_delivered(status_code: int, text: str) -> bool:
-    """Mesmo critério da DigiStore pro IPN: 2xx e o texto "OK"."""
-    return 200 <= status_code < 300 and text.strip().upper() == "OK"
+def sales_bound_delivered(status_code: int, text: str, network: str = "DigiStore24") -> bool:
+    """
+    DigiStore24: mesmo critério do IPN dela, 2xx e o texto "OK". JVZoo e
+    BuyGoods não esperam texto nenhum (a JVZoo nem faz retry): basta 2xx.
+    """
+    if not 200 <= status_code < 300:
+        return False
+    if network == "DigiStore24":
+        return text.strip().upper() == "OK"
+    return True
 
 
 def _parse_created_at(value) -> datetime | None:
@@ -302,6 +310,10 @@ def route_sales_bound_leads(
     to_send = []
     for row in pending:
         queue_id = row["id"]
+        if (row.get("network") or "DigiStore24") != "DigiStore24":
+            # JVZoo/BuyGoods: front e regras já decididos no enfileiramento
+            to_send.append(row)
+            continue
         try:
             lead_ctx = sales_bound_context(db_repo, row, wait_minutes, now)
             if lead_ctx is None:
@@ -331,18 +343,25 @@ def route_sales_bound_leads(
 
 async def cron_send_sales_bound_leads(ctx):
     """
-    Lê a sales_bound_lead_queue (IPN de venda da DigiStore24, gravado cru
-    pelo /digistore24/salesbound) e reenvia o MESMO corpo, com o mesmo
-    content-type, pra SalesBound. Sem SALES_BOUND_WEBHOOK_URL não envia: a
-    fila só acumula.
+    Lê a sales_bound_lead_queue e reenvia o MESMO corpo, com o mesmo
+    content-type, pro endpoint da SalesBound da rede da linha:
+      - DigiStore24: IPN de venda gravado cru pelo /digistore24/salesbound;
+      - JVZoo/BuyGoods: payload original da rede, enfileirado pelo
+        EventProcessor (venda front; BuyGoods também carrinho).
+    Rede sem URL configurada não é lida: a fila dela só acumula.
     """
     db_repo: DatabaseRepository = ctx["db_repo"]
     settings = get_settings()
 
-    if not settings.sales_bound_webhook_url:
+    urls = settings.sales_bound_url_by_network
+    if not urls:
         return
 
-    pending = await asyncio.to_thread(db_repo.fetch_pending_sales_bound_leads, limit=50)
+    max_per_tick = max(1, int(getattr(settings, "sales_bound_max_per_tick", 5)))
+    interval = float(getattr(settings, "sales_bound_send_interval_seconds", 2.0))
+    pending = await asyncio.to_thread(
+        db_repo.fetch_pending_sales_bound_leads, sorted(urls), max_per_tick
+    )
     if not pending:
         return
 
@@ -359,20 +378,24 @@ async def cron_send_sales_bound_leads(ctx):
             return
 
     async with httpx.AsyncClient(timeout=15.0) as client:
-        for row in pending:
+        for index, row in enumerate(pending):
+            if index and interval > 0:
+                await asyncio.sleep(interval)
             queue_id = row["id"]
             attempts = row.get("attempts", 0)
+            network = row.get("network") or "DigiStore24"
             headers = {"Content-Type": row.get("content_type") or "application/x-www-form-urlencoded"}
             try:
                 response = await client.post(
-                    settings.sales_bound_webhook_url,
+                    urls[network],
                     content=row["raw_body"].encode("latin-1"),
                     headers=headers,
                 )
-                if sales_bound_delivered(response.status_code, response.text):
+                if sales_bound_delivered(response.status_code, response.text, network):
                     await asyncio.to_thread(db_repo.mark_sales_bound_lead_sent, queue_id)
                     logger.info(
-                        f"Lead enviado à SalesBound | order_id={row.get('order_id')} "
+                        f"Lead enviado à SalesBound ({network}) | "
+                        f"lead_type={row.get('lead_type')} | order_id={row.get('order_id')} "
                         f"| queue_id={queue_id}"
                     )
                 else:
@@ -381,6 +404,11 @@ async def cron_send_sales_bound_leads(ctx):
                     await asyncio.to_thread(
                         db_repo.mark_sales_bound_lead_failed, queue_id, attempts, error
                     )
+                    if response.status_code in (403, 429):
+                        # Firewall/limite: insistir agora só estende o bloqueio
+                        # e gasta tentativa das outras. Retoma no próximo tick.
+                        logger.warning("SalesBound bloqueou (403/429): lote interrompido.")
+                        break
             except httpx.RequestError as exc:
                 logger.warning(f"Erro de rede ao enviar lead da SalesBound {queue_id}: {exc}")
                 await asyncio.to_thread(
@@ -645,7 +673,7 @@ class WorkerSettings:
             timeout=60,
         ),
         # Todo minuto: é venda, e a SalesBound recebia na hora antes de passar
-        # por nós. Sem SALES_BOUND_WEBHOOK_URL a função sai sem consultar nada.
+        # por nós. Sem nenhuma URL da SalesBound a função sai sem consultar nada.
         cron(cron_send_sales_bound_leads, minute=set(range(60)), timeout=60),
         cron(
             cron_send_redtrack_conversions,

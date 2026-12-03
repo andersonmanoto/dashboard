@@ -74,14 +74,23 @@ def test_criterio_de_entrega_igual_ao_da_digistore():
     assert not worker.sales_bound_delivered(500, "OK")
 
 
+def test_criterio_de_entrega_jvzoo_buygoods_so_2xx():
+    for net in ("JVZoo", "BuyGoods"):
+        assert worker.sales_bound_delivered(200, "", net)
+        assert worker.sales_bound_delivered(204, "whatever", net)
+        assert not worker.sales_bound_delivered(500, "OK", net)
+
+
 class _Repo:
     def __init__(self, rows):
         self.rows = rows
         self.sent = []
         self.failed = []
 
-    def fetch_pending_sales_bound_leads(self, limit=50):
-        return self.rows
+    def fetch_pending_sales_bound_leads(self, networks=None, limit=50):
+        self.networks = networks
+        self.limit = limit
+        return [r for r in self.rows if (r.get("network") or "DigiStore24") in networks][:limit]
 
     def mark_sales_bound_lead_sent(self, queue_id):
         self.sent.append(queue_id)
@@ -90,9 +99,19 @@ class _Repo:
         self.failed.append((queue_id, attempts, error))
 
 
-def _run_cron(monkeypatch, repo, handler, url="https://salesbound.test/webhook.php"):
+def _run_cron(
+    monkeypatch, repo, handler, url="https://salesbound.test/webhook.php", urls=None, max_per_tick=50
+):
+    if urls is None:
+        urls = {"DigiStore24": url} if url else {}
     monkeypatch.setattr(
-        worker, "get_settings", lambda: SimpleNamespace(sales_bound_webhook_url=url)
+        worker,
+        "get_settings",
+        lambda: SimpleNamespace(
+            sales_bound_url_by_network=urls,
+            sales_bound_max_per_tick=max_per_tick,
+            sales_bound_send_interval_seconds=0,
+        ),
     )
     real_client = httpx.AsyncClient
     monkeypatch.setattr(
@@ -134,3 +153,50 @@ def test_cron_sem_url_nao_envia(monkeypatch):
 
     _run_cron(monkeypatch, repo, handler, url="")
     assert repo.sent == [] and repo.failed == []
+
+
+def test_cron_manda_cada_rede_pro_endpoint_dela(monkeypatch):
+    from services.sales_bound_service import build_row
+
+    jvz = build_row(network="JVZoo", lead_type="neworder", payload={"ctransreceipt": "AP-1"})
+    bg = build_row(network="BuyGoods", lead_type="abandon", payload={"emailaddress": "a@b.com"})
+    ds = sales_bound_queue_row(_BODY, _CT)
+    repo = _Repo([
+        {"id": "j", "attempts": 0, **jvz},
+        {"id": "b", "attempts": 0, **bg},
+        {"id": "d", "attempts": 0, **ds},
+    ])
+    urls = {
+        "DigiStore24": "https://sb.test/digistore24/webhook.php",
+        "JVZoo": "https://sb.test/jvzoo/webhook.php",
+    }
+    recebidos = {}
+
+    def handler(request):
+        recebidos[str(request.url)] = request.content
+        return httpx.Response(200, text="" if "jvzoo" in str(request.url) else "OK")
+
+    _run_cron(monkeypatch, repo, handler, urls=urls)
+    # BuyGoods sem URL: nem é lida
+    assert repo.networks == ["DigiStore24", "JVZoo"]
+    assert recebidos == {
+        urls["JVZoo"]: b"ctransreceipt=AP-1",
+        urls["DigiStore24"]: _BODY,
+    }
+    assert sorted(repo.sent) == ["d", "j"] and repo.failed == []
+
+
+def test_cron_para_o_lote_no_403_e_respeita_limite(monkeypatch):
+    rows = [{"id": f"q{i}", "attempts": 0, **sales_bound_queue_row(_BODY, _CT)} for i in range(5)]
+    repo = _Repo(rows)
+    chamadas = []
+
+    def handler(request):
+        chamadas.append(1)
+        return httpx.Response(200, text="OK") if len(chamadas) < 3 else httpx.Response(403, text="Forbidden")
+
+    _run_cron(monkeypatch, repo, handler, max_per_tick=4)
+    assert repo.limit == 4
+    assert repo.sent == ["q0", "q1"]
+    assert [f[0] for f in repo.failed] == ["q2"]  # q3 nem foi tentada
+    assert len(chamadas) == 3

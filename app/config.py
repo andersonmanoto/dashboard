@@ -148,6 +148,15 @@ class Settings(BaseSettings):
     # /digistore24/salesbound. Vazio = cron não envia (a fila só acumula).
     # Valor em produção: https://api.level7labs.com/wwgrowth/digistore24/webhook.php
     sales_bound_webhook_url: str = ""
+    # SalesBound também recebe JVZoo e BuyGoods (pedido de 03/12/2026), cada
+    # rede num endpoint próprio da level7labs. Aqui não tem IPN dedicado: o
+    # EventProcessor enfileira o payload original da rede (venda front e, na
+    # BuyGoods, carrinho abandonado) re-codificado como form. Vazio = a rede
+    # nem entra na fila.
+    # Produção: https://api.level7labs.com/wwgrowth/jvzoo/webhook.php
+    sales_bound_jvzoo_webhook_url: str = ""
+    # Produção: https://api.level7labs.com/wwgrowth/buygoods/webhook.php
+    sales_bound_buygoods_webhook_url: str = ""
 
     # Roteamento de leads por canal (channels + lead_channel_rules; contrato
     # em docs/lead-channel-routing-contrato-backend.md). Desligado = todo
@@ -158,6 +167,29 @@ class Settings(BaseSettings):
     # Quanto tempo o IPN da SalesBound espera a venda ser ligada (event_id)
     # antes de ser avaliado só com a rede (DigiStore24).
     sales_bound_routing_wait_minutes: int = 60
+    # Ritmo do envio pra SalesBound: o firewall da level7labs devolve 403 pra
+    # rajada (visto em 03/12 reenviando ~50 de uma vez: 7 passaram, o resto
+    # bloqueado). Por minuto, no máximo N POSTs, com intervalo entre eles.
+    sales_bound_max_per_tick: int = 5
+    sales_bound_send_interval_seconds: float = 2.0
+
+    @property
+    def sales_bound_url_by_network(self) -> dict[str, str]:
+        """URL da SalesBound por rede (NetworkType.value), só as configuradas."""
+        urls = {
+            "DigiStore24": self.sales_bound_webhook_url,
+            "JVZoo": self.sales_bound_jvzoo_webhook_url,
+            "BuyGoods": self.sales_bound_buygoods_webhook_url,
+        }
+        return {net: url.strip() for net, url in urls.items() if url and url.strip()}
+
+    @property
+    def sales_bound_enqueue_networks(self) -> frozenset[str]:
+        """
+        Redes que o EventProcessor enfileira pra SalesBound. A DigiStore24
+        fica de fora: chega pelo IPN cru do /digistore24/salesbound.
+        """
+        return frozenset(self.sales_bound_url_by_network) - {"DigiStore24"}
 
     # AWeber (leads da PagAmerican, da BuyGoods e da DigiStore24: vendas e
     # carrinhos abandonados). Os tokens OAuth ficam na tabela aweber_oauth_tokens, não
