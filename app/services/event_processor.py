@@ -249,7 +249,13 @@ class EventProcessor:
             logger.exception(f"Falha ao enfileirar venda SalesBound ({context})")
 
     def _enqueue_sales_bound_abandon(
-        self, cart_data: dict, cart: dict, network: NetworkType, payload: dict, encoding: str
+        self,
+        cart_data: dict,
+        cart: dict,
+        network: NetworkType,
+        payload: dict,
+        encoding: str,
+        raw: Optional[tuple[str, str]] = None,
     ) -> None:
         """Carrinho abandonado pra sales_bound_lead_queue (payload original)."""
         context = f"abandon {cart_data.get('customer_email')}"
@@ -264,6 +270,7 @@ class EventProcessor:
                 phone=cart_data.get("customer_phone"),
                 product_id=cart_data.get("product_codename"),
                 event=cart_data.get("action_type"),
+                raw=raw,
             )
             if self.db.enqueue_sales_bound_lead(row):
                 logger.info(f"Abandono enfileirado pra SalesBound ({network.value}) | {context}")
@@ -1017,6 +1024,81 @@ class EventProcessor:
             logger.exception(
                 f"Erro fatal ao processar abandon cart (Email: {payload.get('emailaddress')}): {e}"
             )
+            return False
+
+    async def process_jvzoo_abandon_cart(
+        self, payload: dict, raw: Optional[tuple[str, str]] = None
+    ) -> bool:
+        """
+        Carrinho abandonado da JVZoo: postback "Self-Managed Abandoned Cart"
+        (My Account > Account Details > Seller Settings; um por conta). Campos
+        do exemplo da JVZoo: product_id, email, customer_name, product_name,
+        product_description, product_image_url, phone_number. O product_id é
+        o mesmo checkout_code das vendas JVZoo. Sem IP nem endereço.
+
+        raw = (corpo original em latin-1, content-type), pra SalesBound
+        receber exatamente o que a JVZoo mandou.
+        """
+        customer_email = str(payload.get("email") or "").strip()
+        try:
+            product_codename = str(payload.get("product_id") or "").strip()
+            cart_data = {
+                "action_type": "abandon",
+                "customer_name": payload.get("customer_name", "") or "",
+                "customer_email": customer_email,
+                "customer_phone": payload.get("phone_number", "") or "",
+                "ipaddress": "",
+                "product_codename": product_codename,
+                "location": {"address": "", "city": "", "state": "", "country": ""},
+                "payload": payload,
+                "is_recovered": False,
+            }
+            cart_data.update(
+                await asyncio.to_thread(self._cart_refs, NetworkType.JVZOO, product_codename)
+            )
+            result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
+
+            if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
+                product_name = self._resolve_product_name_by_codename(
+                    product_codename
+                ) or payload.get("product_name")
+                self._enqueue_nuyu_lead(
+                    build_abandoned_cart_payload(cart_data, product_name=product_name),
+                    context=f"abandon {customer_email}",
+                    abandoned_cart_id=result.get("id"),
+                )
+
+            if result and self.aweber_enabled and self._routed_cart(CHANNEL_EMAIL, cart_data):
+                await asyncio.to_thread(
+                    self._enqueue_abandon_aweber, cart_data, result, NetworkType.JVZOO
+                )
+
+            if result and self.slicktext_abandon_enabled and self._routed_cart(
+                CHANNEL_SMS, cart_data
+            ):
+                await asyncio.to_thread(
+                    self._enqueue_slicktext_abandon, cart_data, result, NetworkType.JVZOO
+                )
+
+            if (
+                result
+                and NetworkType.JVZOO.value in self.sales_bound_networks
+                and self._routed_cart(CHANNEL_SALESBOUND, cart_data)
+            ):
+                await asyncio.to_thread(
+                    self._enqueue_sales_bound_abandon,
+                    cart_data,
+                    result,
+                    NetworkType.JVZOO,
+                    payload,
+                    "utf-8",
+                    raw,
+                )
+
+            return bool(result)
+
+        except Exception as e:
+            logger.exception(f"Erro ao processar abandon JVZoo (Email: {customer_email}): {e}")
             return False
 
     async def process_digistore24_abandon_cart(self, payload: dict) -> bool:

@@ -51,8 +51,10 @@ def build_row(
     phone: Optional[str] = None,
     product_id: Optional[str] = None,
     event: Optional[str] = None,
+    raw: Optional[tuple[str, str]] = None,
 ) -> dict:
-    raw_body, content_type = encode_payload(payload, encoding)
+    """raw = (raw_body latin-1, content_type) do corpo original, quando há."""
+    raw_body, content_type = raw or encode_payload(payload, encoding)
 
     def limpo(valor) -> Optional[str]:
         valor = str(valor or "").strip()

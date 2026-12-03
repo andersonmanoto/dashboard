@@ -491,6 +491,42 @@ def test_carrinho_digistore_respeita_regra_e_url():
     assert db.salesbound == []
 
 
+_JVZ_CART = {
+    "product_id": 458160,
+    "email": "jane@example.com",
+    "customer_name": "Jane Doe",
+    "product_name": "MatchaGlide",
+    "product_description": "x",
+    "product_image_url": "https://jvz-prod-assets.s3.amazonaws.com/x.png",
+    "phone_number": "+17189999990",
+}
+
+
+def test_carrinho_jvzoo_vai_pra_todos_os_canais_com_json_original():
+    import json
+
+    db = FakeDB()
+    p = _sb_processor(db, router(seed()))
+    p.slicktext_abandon_enabled = True
+    raw = (json.dumps(_JVZ_CART), "application/json")
+    assert asyncio.run(p.process_jvzoo_abandon_cart(dict(_JVZ_CART), raw=raw))
+    cart = db.carts[0]
+    assert cart["product_codename"] == "458160"
+    assert cart["customer_phone"] == "+17189999990"
+    assert cart["product_id"] == PROD_Y and cart["checkout_id"] == CHECKOUT
+    assert (db.nuyu, db.aweber, db.sms) == (["abandon"], ["abandon"], ["abandon"])
+    [row] = db.salesbound
+    assert row["network"] == "JVZoo" and row["lead_type"] == "abandon"
+    assert (row["raw_body"], row["content_type"]) == raw
+
+
+def test_carrinho_jvzoo_sem_url_salesbound_so_nao_vai_pra_ela():
+    db = FakeDB()
+    p = _sb_processor(db, router(seed()), networks=frozenset({"BuyGoods"}))
+    asyncio.run(p.process_jvzoo_abandon_cart(dict(_JVZ_CART)))
+    assert db.salesbound == [] and db.nuyu == ["abandon"]
+
+
 def test_route_sales_bound_deixa_jvzoo_buygoods_passar_direto():
     repo = SBRepo(event=None)
     rows = [

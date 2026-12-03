@@ -116,12 +116,13 @@ def build_order_subscriber(event) -> Optional[dict]:
 
     if network == "JVZoo":
         # JVZIPN: o código da oferta é o product_id da JVZoo (checkout_code
-        # dela). O IPN não manda IP nem utm.
+        # dela). O v2 manda customer_ip; utm não tem.
         return _subscriber(
             network,
             email=event.customer_email,
             name=event.customer_name,
             offer_code=event.order_details.external_checkout_code,
+            ip=payload.get("customer_ip"),
         )
 
     return None

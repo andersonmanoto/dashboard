@@ -305,6 +305,73 @@ async def webhook_jvzoo(
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
+@router.api_route("/jvzoo/abandon/{secret_token}", methods=["GET", "POST"])
+async def webhook_jvzoo_abandon(
+    secret_token: str,
+    request: Request,
+    processor: Annotated[EventProcessor, Depends(get_event_processor)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    auth: None = Depends(verify_secret_token),
+) -> dict:
+    """
+    Postback de carrinho abandonado da JVZoo ("Self-Managed Abandoned Cart",
+    em My Account > Account Details > Seller Settings; vale pra conta
+    inteira, o product_id separa os produtos). A doc só mostra um JSON de
+    exemplo, sem método nem assinatura: aceita GET (query), JSON e form.
+
+    Sempre guarda o payload na webhook_inbox como 'abandon_captured' (fora do
+    reprocess). Com email, vira carrinho (abandoned_carts + canais de lead).
+    """
+    import json
+    from urllib.parse import parse_qsl
+
+    try:
+        raw_bytes = await request.body() if request.method == "POST" else b""
+        content_type = request.headers.get("content-type") or ""
+        payload: dict = dict(request.query_params)
+        if raw_bytes:
+            text = raw_bytes.decode("utf-8", "replace")
+            try:
+                loaded = json.loads(text)
+                if isinstance(loaded, dict):
+                    payload.update(loaded)
+                    content_type = "application/json"
+            except ValueError:
+                payload.update(dict(parse_qsl(text, keep_blank_values=True)))
+                content_type = content_type or "application/x-www-form-urlencoded"
+
+        db_async = await get_inbox_supabase(settings)
+        await (
+            db_async.table("webhook_inbox")
+            .insert(
+                {
+                    "network": NetworkType.JVZOO.value,
+                    "payload": payload,
+                    "status": "abandon_captured",
+                }
+            )
+            .execute()
+        )
+        logger.info(
+            f"JVZoo abandon capturado | product_id={payload.get('product_id')} "
+            f"| email={payload.get('email')}"
+        )
+
+        if not str(payload.get("email") or "").strip():
+            return {"status": "ignored", "reason": "missing email"}
+
+        raw = (raw_bytes.decode("latin-1"), content_type) if raw_bytes else None
+        if not await processor.process_jvzoo_abandon_cart(payload, raw=raw):
+            raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return {"status": "success"}
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"Erro JVZoo abandon: {e}")
+        raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
 @router.get("/digistore24/{secret_token}")
 async def webhook_digistore24(
     secret_token: str,

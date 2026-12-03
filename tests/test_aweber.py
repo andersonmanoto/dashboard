@@ -418,7 +418,7 @@ def test_jvzoo_vai_pro_aweber_so_front():
         customer_name="Jane Doe",
         funnel_stage="Purchase",
         order_details=OrderDetails(external_checkout_code="412345"),
-        payload={"cverify": "X"},
+        payload={"cverify": "X", "customer_ip": "8.8.8.8"},
     )
     assert EventProcessor._is_aweber_order(ev)
     assert build_order_subscriber(ev) == {
@@ -426,6 +426,7 @@ def test_jvzoo_vai_pro_aweber_so_front():
         "update_existing": "true",
         "name": "Jane Doe",
         "tags": ["jvzoo", "offer-412345"],
+        "ip_address": "8.8.8.8",
     }
     ev.funnel_stage = "Up1"
     assert not EventProcessor._is_aweber_order(ev)
