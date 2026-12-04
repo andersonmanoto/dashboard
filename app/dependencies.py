@@ -45,6 +45,7 @@ def get_event_processor(
         slicktext_abandon_enabled=True,
         lead_router=getattr(request.app.state, "lead_router", None),
         sales_bound_networks=settings.sales_bound_enqueue_networks,
+        abandon_webhook_enabled=True,
     )
 
 

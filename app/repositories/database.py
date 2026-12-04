@@ -866,6 +866,100 @@ class DatabaseRepository:
         except Exception as e:
             logger.error(f"Erro ao marcar lead da Nuyu {queue_id} como falho: {e}")
 
+    def enqueue_abandon_webhook(
+        self,
+        abandoned_cart_id,
+        network: str,
+        payload: dict,
+        max_retries: int = 3,
+    ) -> Optional[dict]:
+        """
+        Carrinho abandonado (JSON já montado por abandon_webhook_service) na
+        abandon_webhook_queue. Unique em abandoned_cart_id: carrinho já
+        enfileirado não duplica (devolve None). Mesmo retry da Nuyu.
+        """
+        row = {
+            "abandoned_cart_id": str(abandoned_cart_id),
+            "network": network,
+            "email": payload.get("email") or None,
+            "payload": payload,
+        }
+        for attempt in range(1, max_retries + 1):
+            try:
+                response = (
+                    self.client.table("abandon_webhook_queue").insert(row).execute()
+                )
+                return response.data[0] if response.data else None
+            except (httpx.ConnectTimeout, httpx.ReadTimeout, httpx.ConnectError) as exc:
+                if attempt == max_retries:
+                    logger.error(
+                        f"Erro ao enfileirar abandono no webhook: esgotou {max_retries} "
+                        f"tentativas ({type(exc).__name__}): {exc}"
+                    )
+                    return None
+                wait = 2**attempt
+                logger.warning(
+                    f"Erro ao enfileirar abandono no webhook: tentativa {attempt}/"
+                    f"{max_retries} falhou ({type(exc).__name__}). "
+                    f"Retentando em {wait}s..."
+                )
+                time.sleep(wait)
+            except Exception as e:
+                logger.error(f"Erro ao enfileirar abandono no webhook: {e}")
+                return None
+        return None
+
+    def fetch_pending_abandon_webhooks(self, limit: int = 100) -> list[dict]:
+        try:
+            response = (
+                self.client.table("abandon_webhook_queue")
+                .select("id, payload, attempts")
+                .eq("status", "pending")
+                .order("created_at")
+                .limit(limit)
+                .execute()
+            )
+            return response.data or []
+        except Exception as e:
+            logger.error(f"Erro ao buscar a abandon_webhook_queue: {e}")
+            return []
+
+    def mark_abandon_webhook_sent(self, queue_id: str) -> None:
+        try:
+            now = datetime.now(timezone.utc).isoformat()
+            (
+                self.client.table("abandon_webhook_queue")
+                .update(
+                    {"status": "sent", "sent_at": now, "updated_at": now, "last_error": None}
+                )
+                .eq("id", queue_id)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Erro ao marcar abandono {queue_id} como enviado: {e}")
+
+    def mark_abandon_webhook_failed(
+        self, queue_id: str, attempts: int, error: str, max_attempts: int = 5
+    ) -> None:
+        try:
+            new_attempts = attempts + 1
+            status = "failed" if new_attempts >= max_attempts else "pending"
+            (
+                self.client.table("abandon_webhook_queue")
+                .update(
+                    {
+                        "status": status,
+                        "attempts": new_attempts,
+                        "last_error": error[:500],
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+                .eq("id", queue_id)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Erro ao marcar abandono {queue_id} como falho: {e}")
+
     def enqueue_sales_bound_lead(self, row: dict, max_retries: int = 3) -> Optional[dict]:
         """
         Insere um lead de JVZoo/BuyGoods na sales_bound_lead_queue (linha já

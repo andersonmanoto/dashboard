@@ -20,7 +20,7 @@ from services.redtrack_conversion_service import (
     is_new_sale,
 )
 from services.nuyu_service import build_abandoned_cart_payload, build_order_payload
-from services import sales_bound_service
+from services import abandon_webhook_service, sales_bound_service
 from services.lead_routing import (
     ALLOW_ALL,
     CHANNEL_EMAIL,
@@ -60,6 +60,7 @@ class EventProcessor:
         slicktext_order_enabled: bool = True,
         lead_router: Optional[LeadRouter] = None,
         sales_bound_networks: Optional[frozenset[str]] = None,
+        abandon_webhook_enabled: bool = False,
     ):
         """
         Inicializa o processador.
@@ -101,6 +102,10 @@ class EventProcessor:
                 front e carrinho; DigiStore24: só carrinho, a venda tem IPN
                 próprio em /digistore24/salesbound). Vazio por padrão: só a
                 API e o worker ligam, nunca backfill/retro.
+            abandon_webhook_enabled (bool): Se True, todo carrinho abandonado
+                (qualquer rede, sem roteamento) vai pra abandon_webhook_queue
+                (webhook do Douglas). Desligado por padrão: só a API e o
+                worker ligam, nunca backfill/retro.
         """
         self.db = db_repo
         self.slack = slack_service
@@ -117,6 +122,7 @@ class EventProcessor:
         self.slicktext_order_enabled = slicktext_order_enabled
         self.router = lead_router or ALLOW_ALL
         self.sales_bound_networks = sales_bound_networks or frozenset()
+        self.abandon_webhook_enabled = abandon_webhook_enabled
 
     # --- Roteamento por canal ---------------------------------------------
 
@@ -931,6 +937,28 @@ class EventProcessor:
         except Exception:
             logger.exception(f"Falha ao enfileirar abandono SlickText ({context})")
 
+    def _enqueue_abandon_webhook(
+        self, cart_data: dict, cart: dict, network: NetworkType
+    ) -> None:
+        """
+        Todo carrinho abandonado pra abandon_webhook_queue (webhook do
+        Douglas), em JSON padronizado. Sem roteamento nem filtro de produto.
+        Nunca derruba o processamento do carrinho.
+        """
+        context = f"abandon {cart_data.get('customer_email')}"
+        try:
+            product_id = cart_data.get("product_id")
+            product_name = self.db.get_product_name(product_id) if product_id else None
+            payload = abandon_webhook_service.build_payload(
+                cart_data, cart, network.value, product_name=product_name
+            )
+            if self.db.enqueue_abandon_webhook(cart.get("id"), network.value, payload):
+                logger.info(f"Abandono enfileirado pro webhook de abandono | {context}")
+            else:
+                logger.warning(f"Abandono NÃO enfileirado pro webhook de abandono ({context})")
+        except Exception:
+            logger.exception(f"Falha ao enfileirar abandono no webhook de abandono ({context})")
+
     async def process_buygoods_abandon_cart(self, payload: dict) -> bool:
         """
         Processa o payload de carrinho abandonado da BuyGoods.
@@ -971,6 +999,11 @@ class EventProcessor:
                 )
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
+
+            if result and self.abandon_webhook_enabled:
+                await asyncio.to_thread(
+                    self._enqueue_abandon_webhook, cart_data, result, NetworkType.BUYGOODS
+                )
 
             if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
                 product_name = self._resolve_product_name_by_codename(
@@ -1057,6 +1090,11 @@ class EventProcessor:
                 await asyncio.to_thread(self._cart_refs, NetworkType.JVZOO, product_codename)
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
+
+            if result and self.abandon_webhook_enabled:
+                await asyncio.to_thread(
+                    self._enqueue_abandon_webhook, cart_data, result, NetworkType.JVZOO
+                )
 
             if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
                 product_name = self._resolve_product_name_by_codename(
@@ -1149,6 +1187,11 @@ class EventProcessor:
                 )
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
+
+            if result and self.abandon_webhook_enabled:
+                await asyncio.to_thread(
+                    self._enqueue_abandon_webhook, cart_data, result, NetworkType.DIGISTORE24
+                )
 
             if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
                 product_name = self._resolve_product_name_by_codename(
@@ -1253,6 +1296,11 @@ class EventProcessor:
                 )
             )
             result = await asyncio.to_thread(self.db.insert_abandoned_cart, cart_data)
+
+            if result and self.abandon_webhook_enabled:
+                await asyncio.to_thread(
+                    self._enqueue_abandon_webhook, cart_data, result, NetworkType.PAGAMERICAN
+                )
 
             if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
                 product_name = self._resolve_product_name_by_codename(offer_code)

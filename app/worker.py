@@ -140,6 +140,7 @@ async def startup(ctx):
         slicktext_abandon_enabled=True,
         lead_router=lead_router,
         sales_bound_networks=settings.sales_bound_enqueue_networks,
+        abandon_webhook_enabled=True,
     )
 
     logger.info("Worker pronto e conectado ao Redis.")
@@ -234,6 +235,54 @@ async def cron_send_nuyu_leads(ctx):
                 )
 
     logger.info(f"{len(pending)} lead(s) processado(s) pra Nuyu.")
+
+
+async def cron_send_abandon_webhooks(ctx):
+    """
+    Lê a abandon_webhook_queue (todo carrinho abandonado, JSON padronizado)
+    e faz o POST pro webhook do Douglas. 2xx = enviado; o resto volta pra
+    fila até 5 tentativas. Sem URL a fila só acumula.
+    """
+    settings = get_settings()
+    url = (settings.abandon_webhook_url or "").strip()
+    db_repo: DatabaseRepository = ctx["db_repo"]
+
+    pending = await asyncio.to_thread(db_repo.fetch_pending_abandon_webhooks, limit=100)
+    if not pending:
+        return
+    if not url:
+        logger.info(
+            f"ABANDON_WEBHOOK_URL vazio: {len(pending)}+ carrinho(s) parado(s) na "
+            "abandon_webhook_queue."
+        )
+        return
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        for row in pending:
+            queue_id = row["id"]
+            attempts = row.get("attempts", 0)
+            payload = row.get("payload") or {}
+            try:
+                response = await client.post(url, json=payload)
+                if 200 <= response.status_code < 300:
+                    await asyncio.to_thread(db_repo.mark_abandon_webhook_sent, queue_id)
+                    logger.info(
+                        f"Abandono enviado ao webhook | {payload.get('network')} "
+                        f"| email={payload.get('email')} | queue_id={queue_id}"
+                    )
+                else:
+                    error = f"HTTP {response.status_code}: {response.text[:200]}"
+                    logger.warning(f"Webhook de abandono recusou {queue_id}: {error}")
+                    await asyncio.to_thread(
+                        db_repo.mark_abandon_webhook_failed, queue_id, attempts, error
+                    )
+            except httpx.RequestError as exc:
+                logger.warning(f"Erro de rede no webhook de abandono {queue_id}: {exc}")
+                await asyncio.to_thread(
+                    db_repo.mark_abandon_webhook_failed, queue_id, attempts, str(exc)
+                )
+
+    logger.info(f"{len(pending)} carrinho(s) processado(s) pro webhook de abandono.")
 
 
 def sales_bound_delivered(status_code: int, text: str, network: str = "DigiStore24") -> bool:
@@ -698,6 +747,11 @@ class WorkerSettings:
             cron_sweep_slicktext_inputs,
             minute={6, 16, 26, 36, 46, 56},
             timeout=60,
+        ),
+        cron(
+            cron_send_abandon_webhooks,
+            minute={1, 6, 11, 16, 21, 26, 31, 36, 41, 46, 51, 56},
+            timeout=90,
         ),
         cron(
             cron_send_aweber_leads,

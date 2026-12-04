@@ -158,6 +158,13 @@ class Settings(BaseSettings):
     # Produção: https://api.level7labs.com/wwgrowth/buygoods/webhook.php
     sales_bound_buygoods_webhook_url: str = ""
 
+    # Webhook de carrinho abandonado do Douglas (pedido de 04/12/2026): TODO
+    # carrinho, de qualquer rede, em JSON padronizado
+    # (services/abandon_webhook_service.py), sem roteamento por canal. Fila:
+    # abandon_webhook_queue. Vazio = a fila só acumula (desde o deploy) e
+    # sai tudo quando a URL for configurada.
+    abandon_webhook_url: str = ""
+
     # Roteamento de leads por canal (channels + lead_channel_rules; contrato
     # em docs/lead-channel-routing-contrato-backend.md). Desligado = todo
     # lead segue o critério próprio de cada canal, como antes do contrato.
