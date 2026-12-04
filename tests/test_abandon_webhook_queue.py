@@ -128,10 +128,15 @@ class QueueDB:
         self.failed.append((queue_id, attempts, error))
 
 
-def _run_cron(monkeypatch, db, url, handler):
-    monkeypatch.setattr(
-        worker, "get_settings", lambda: type("S", (), {"abandon_webhook_url": url})()
-    )
+def _run_cron(monkeypatch, db, url, handler, **extra):
+    attrs = {
+        "abandon_webhook_url": url,
+        "abandon_webhook_supabase_key": "",
+        "abandon_webhook_api_key": "",
+        "abandon_webhook_origin": "",
+        **extra,
+    }
+    monkeypatch.setattr(worker, "get_settings", lambda: type("S", (), attrs)())
     real_client = httpx.AsyncClient
     monkeypatch.setattr(
         worker.httpx,
@@ -169,3 +174,28 @@ def test_cron_sem_url_nao_envia(monkeypatch):
     db = QueueDB([{"id": "a", "attempts": 0, "payload": {}}])
     _run_cron(monkeypatch, db, "", handler)
     assert db.sent == [] and db.failed == []
+
+
+def test_cron_manda_headers_da_edge_function(monkeypatch):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200)
+
+    db = QueueDB([{"id": "a", "attempts": 0, "payload": {"email": "ok@x.com"}}])
+    _run_cron(
+        monkeypatch,
+        db,
+        "https://x.supabase.co/functions/v1/abandoned",
+        handler,
+        abandon_webhook_supabase_key="sb_pub",
+        abandon_webhook_api_key="k123",
+        abandon_webhook_origin="https://webhook.tigeroffers.com",
+    )
+    h = seen[0].headers
+    assert h["authorization"] == "Bearer sb_pub"
+    assert h["apikey"] == "sb_pub"
+    assert h["x-api-key"] == "k123"
+    assert h["origin"] == "https://webhook.tigeroffers.com"
+    assert db.sent == ["a"]

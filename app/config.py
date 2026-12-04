@@ -164,6 +164,12 @@ class Settings(BaseSettings):
     # abandon_webhook_queue. Vazio = a fila só acumula (desde o deploy) e
     # sai tudo quando a URL for configurada.
     abandon_webhook_url: str = ""
+    # Headers que a Edge Function do Douglas (Supabase) exige: a chave
+    # publishable do projeto dele vai em Authorization (Bearer) e apikey; a
+    # X-API-Key é a chave da função. Origin fixo no nosso domínio.
+    abandon_webhook_supabase_key: str = ""
+    abandon_webhook_api_key: str = ""
+    abandon_webhook_origin: str = "https://webhook.tigeroffers.com"
 
     # Roteamento de leads por canal (channels + lead_channel_rules; contrato
     # em docs/lead-channel-routing-contrato-backend.md). Desligado = todo

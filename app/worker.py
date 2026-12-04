@@ -237,6 +237,22 @@ async def cron_send_nuyu_leads(ctx):
     logger.info(f"{len(pending)} lead(s) processado(s) pra Nuyu.")
 
 
+def abandon_webhook_headers(settings) -> dict:
+    """Headers da Edge Function do Douglas; os vazios não vão."""
+    headers = {}
+    supabase_key = (settings.abandon_webhook_supabase_key or "").strip()
+    if supabase_key:
+        headers["Authorization"] = f"Bearer {supabase_key}"
+        headers["apikey"] = supabase_key
+    api_key = (settings.abandon_webhook_api_key or "").strip()
+    if api_key:
+        headers["X-API-Key"] = api_key
+    origin = (settings.abandon_webhook_origin or "").strip()
+    if origin:
+        headers["Origin"] = origin
+    return headers
+
+
 async def cron_send_abandon_webhooks(ctx):
     """
     Lê a abandon_webhook_queue (todo carrinho abandonado, JSON padronizado)
@@ -257,13 +273,14 @@ async def cron_send_abandon_webhooks(ctx):
         )
         return
 
+    headers = abandon_webhook_headers(settings)
     async with httpx.AsyncClient(timeout=15.0) as client:
         for row in pending:
             queue_id = row["id"]
             attempts = row.get("attempts", 0)
             payload = row.get("payload") or {}
             try:
-                response = await client.post(url, json=payload)
+                response = await client.post(url, json=payload, headers=headers)
                 if 200 <= response.status_code < 300:
                     await asyncio.to_thread(db_repo.mark_abandon_webhook_sent, queue_id)
                     logger.info(
