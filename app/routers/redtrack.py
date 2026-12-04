@@ -38,6 +38,11 @@ class CreateOffersRequest(BaseModel):
     codigo_produto: str
     funil: str
     aff_id: str
+    # Só pro aviso no Slack (offer_announcement). Sem allow_aff_link no
+    # payload = disponível pra afiliado, como era antes do campo existir.
+    allow_aff_link: bool = True
+    ticket: Optional[str] = None
+    idioma_checkout: Optional[str] = None
     ofertas: list[OfertaItem]
 
 

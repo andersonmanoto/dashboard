@@ -19,7 +19,9 @@ def test_build_message_format():
         "Funil: 2\n"
         "TSL: https://dg.marobrain.com/about/\n"
         "DTC: https://dg.marobrain.com/dtc/\n"
-        "Plataforma: DigiStore24"
+        "Plataforma: DigiStore24\n"
+        "Ticket: —\n"
+        "Idioma: —"
     )
 
 
@@ -29,7 +31,8 @@ def test_build_message_missing_data():
     assert "Formato: —" in msg
     assert "TSL: —" in msg
     assert "DTC: —" in msg
-    assert msg.endswith("Plataforma: —")
+    assert "Plataforma: —" in msg
+    assert msg.endswith("Ticket: —\nIdioma: —")
 
 
 def test_build_message_multiple_urls_same_type():
@@ -48,7 +51,7 @@ def test_build_message_urls_stay_on_their_lines():
         {"type": "tsl", "url": "https://a.com/tsl/"},
     ]
     lines = build_message("X", "WL", "gummie", "1", urls, "BuyGoods").split("\n")
-    assert lines[-3:] == [
+    assert lines[-5:-2] == [
         "TSL: https://a.com/tsl/",
         "DTC: https://a.com/dtc/",
         "Plataforma: BuyGoods",
@@ -61,3 +64,19 @@ def test_format_formato():
     assert format_formato("info") == "Info"
     assert format_formato("  spray ") == "Spray"
     assert format_formato("") == "—"
+
+
+def test_build_message_interno_ticket_idioma():
+    msg = build_message(
+        "X", "WL", "gummie", "1", [], "BuyGoods",
+        allow_aff_link=False, ticket="high", idioma="en",
+    )
+    lines = msg.split("\n")
+    assert lines[0] == "Novo funil cadastrado, não disponível para afiliados (Interno):"
+    assert lines[-2:] == ["Ticket: High", "Idioma: EN"]
+
+
+def test_build_message_afiliado_por_padrao():
+    assert build_message("X", "WL", "gummie", "1", [], "BuyGoods").startswith(
+        "Novo funil cadastrado, disponível para afiliados:"
+    )

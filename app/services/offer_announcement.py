@@ -12,6 +12,12 @@ Formato (o mesmo do post fixado que a galera mandava na mão):
     TSL: https://dg.marobrain.com/about/
     DTC: https://dg.marobrain.com/dtc/
     Plataforma: DigiStore24
+    Ticket: High
+    Idioma: EN
+
+Com allow_aff_link=false no payload o cabeçalho vira "Novo funil
+cadastrado, não disponível para afiliados (Interno):". Ticket e Idioma vêm
+do payload (ticket, idioma_checkout), não do banco.
 
 Os dados vêm do Supabase do dashboard (não do AutoPages): produto por nome
 (ilike), nicho por niche_id (não tem FK products -> niches, então são duas
@@ -62,6 +68,9 @@ def build_message(
     funil: str,
     urls: list[dict],
     network_name: Optional[str],
+    allow_aff_link: bool = True,
+    ticket: Optional[str] = None,
+    idioma: Optional[str] = None,
 ) -> str:
     def urls_of(kind: str) -> str:
         found = [u["url"] for u in urls if u.get("type") == kind and u.get("url")]
@@ -69,7 +78,9 @@ def build_message(
 
     return "\n".join(
         [
-            "Novo funil cadastrado, disponível para afiliados:",
+            "Novo funil cadastrado, disponível para afiliados:"
+            if allow_aff_link
+            else "Novo funil cadastrado, não disponível para afiliados (Interno):",
             f"Produto: {produto}",
             f"Nicho: {niche_code or MISSING}",
             f"Formato: {format_formato(product_type)}",
@@ -77,6 +88,8 @@ def build_message(
             f"TSL: {urls_of('tsl')}",
             f"DTC: {urls_of('dtc')}",
             f"Plataforma: {network_name or MISSING}",
+            f"Ticket: {format_formato(ticket)}",
+            f"Idioma: {(idioma or '').strip().upper() or MISSING}",
         ]
     )
 
@@ -160,6 +173,9 @@ async def notify_offer_created(settings: Settings, payload: dict) -> None:
             payload["funil"],
             details["urls"],
             details["network_name"],
+            allow_aff_link=payload.get("allow_aff_link", True) is not False,
+            ticket=payload.get("ticket"),
+            idioma=payload.get("idioma_checkout"),
         )
         client = WebClient(token=settings.slack_bot_token)
         await asyncio.to_thread(
