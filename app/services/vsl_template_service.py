@@ -104,7 +104,7 @@ TRACKING_MARKERS = (
 SCRIPT_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL)
 POTE_CODENAME_RE = re.compile(r"product_codename=[^&\"']*?[_-](\d+)b(?:[_-]|&|$)", re.IGNORECASE)
 # Nome do arquivo varia por produto (2b.png, 2b-3.png, 6b_0326.png, ...).
-POTE_IMG_RE = re.compile(r"(?:^|/)(\d+)b(?:[-_][\w-]*)?\.[a-z]+$", re.IGNORECASE)
+POTE_IMG_RE = re.compile(r"(?:^|/)(\d+)bb?(?:[-_][\w-]*)?\.+[a-z]+$", re.IGNORECASE)
 TRADEMARKS_RE = re.compile(r"[®™©]")
 
 
@@ -234,15 +234,19 @@ def _potes(soup: BeautifulSoup) -> dict[str, Pote]:
 
 def _imagens(soup: BeautifulSoup, base_url: str) -> dict[str, str]:
     """stem do kit -> URL na DTC. Aceita sufixo no nome (offer-2.png,
-    2b-3.png, cards_0326.png); o nome exato tem preferência."""
+    2b-3.png, cards_0326.png), ponto sobrando antes da extensão (2b..png) e
+    o b dobrado dos potes (2bb.png); o nome exato tem preferência."""
     por_stem: dict[str, str] = {}
     for img in soup.find_all("img", src=True):
         src = str(img["src"])
-        stem = Path(urlparse(src).path).stem.lower()
+        stem = Path(urlparse(src).path).stem.lower().rstrip(".")
         for kit_stem in IMAGENS:
+            pote = kit_stem in POTES
             if stem == kit_stem:
                 por_stem[kit_stem] = urljoin(base_url, src)
-            elif re.fullmatch(rf"{kit_stem}[-_][\w-]*", stem):
+            elif (pote and stem == f"{kit_stem}b") or re.fullmatch(
+                rf"{kit_stem}[-_][\w-]*", stem
+            ):
                 por_stem.setdefault(kit_stem, urljoin(base_url, src))
     faltando = [s for s in IMAGENS if s not in por_stem and s not in IMAGENS_PADRAO]
     if faltando:
