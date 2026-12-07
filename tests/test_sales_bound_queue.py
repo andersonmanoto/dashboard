@@ -97,10 +97,16 @@ class _Repo:
         self.sent = []
         self.failed = []
 
-    def fetch_pending_sales_bound_leads(self, networks=None, limit=50):
+    def fetch_pending_sales_bound_leads(self, networks=None, limit=50, lead_types=None):
         self.networks = networks
-        self.limit = limit
-        return [r for r in self.rows if (r.get("network") or "DigiStore24") in networks][:limit]
+        self.limits = getattr(self, "limits", []) + [(lead_types, limit)]
+        self.limit = sum(lim for _, lim in self.limits)
+        return [
+            r
+            for r in self.rows
+            if (r.get("network") or "DigiStore24") in networks
+            and (lead_types is None or (r.get("lead_type") or "neworder") in lead_types)
+        ][:limit]
 
     def mark_sales_bound_lead_sent(self, queue_id):
         self.sent.append(queue_id)
@@ -210,3 +216,96 @@ def test_cron_para_o_lote_no_403_e_respeita_limite(monkeypatch):
     assert repo.sent == ["q0", "q1"]
     assert [f[0] for f in repo.failed] == ["q2"]  # q3 nem foi tentada
     assert len(chamadas) == 3
+
+
+def test_cron_venda_tem_prioridade_e_carrinho_completa_o_lote(monkeypatch):
+    from services.sales_bound_service import build_row
+
+    carrinhos = [
+        {"id": f"a{i}", "attempts": 0, **build_row(network="BuyGoods", lead_type="abandon", payload={"emailaddress": f"{i}@b.com"})}
+        for i in range(4)
+    ]
+    venda = {"id": "v", "attempts": 0, **build_row(network="BuyGoods", lead_type="neworder", payload={"orderid": "1"})}
+    repo = _Repo(carrinhos + [venda])
+    _run_cron(
+        monkeypatch, repo, lambda r: httpx.Response(200, text=""),
+        urls={"BuyGoods": "https://sb.test/bg"}, max_per_tick=3,
+    )
+    assert repo.limits == [(["neworder"], 3), (["abandon"], 2)]
+    assert repo.sent == ["v", "a0", "a1"]
+
+
+def test_cron_fora_da_rodada_de_venda_so_manda_carrinho(monkeypatch):
+    from services.sales_bound_service import build_row
+
+    repo = _Repo([
+        {"id": "v", "attempts": 0, **build_row(network="BuyGoods", lead_type="neworder", payload={"orderid": "1"})},
+        {"id": "a", "attempts": 0, **build_row(network="BuyGoods", lead_type="abandon", payload={"emailaddress": "a@b.com"})},
+    ])
+    monkeypatch.setattr(worker, "get_settings", lambda: SimpleNamespace(
+        sales_bound_url_by_network={"BuyGoods": "https://sb.test/bg"},
+        sales_bound_max_per_tick=5, sales_bound_send_interval_seconds=0,
+    ))
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(worker.httpx, "AsyncClient", lambda **kw: real_client(
+        transport=httpx.MockTransport(lambda r: httpx.Response(200)), **kw))
+    redis = FakeRedis()
+    redis.store["cron:neworder_sent:sales_bound"] = "1"  # venda já saiu há pouco
+    asyncio.run(worker.cron_send_sales_bound_leads({"db_repo": repo, "redis": redis}))
+    assert repo.sent == ["a"]
+
+
+class FakeRedis:
+    def __init__(self):
+        self.store = {}
+
+    async def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.store:
+            return None
+        self.store[key] = value
+        return True
+
+    async def get(self, key):
+        return self.store.get(key)
+
+    async def delete(self, key):
+        self.store.pop(key, None)
+
+
+def test_single_run_pula_se_a_rodada_anterior_ainda_roda():
+    redis = FakeRedis()
+    rodou = []
+
+    @worker.single_run("x", ttl=60)
+    async def job(ctx):
+        rodou.append(1)
+        # dentro da rodada, outra rodada do mesmo cron é pulada
+        assert await job(ctx) is None
+        return "ok"
+
+    assert asyncio.run(job({"redis": redis})) == "ok"
+    assert rodou == [1]
+    assert "cron:lock:x" not in redis.store  # soltou o lock no fim
+
+
+def test_single_run_solta_o_lock_mesmo_com_erro():
+    redis = FakeRedis()
+
+    @worker.single_run("x", ttl=60)
+    async def job(ctx):
+        raise RuntimeError("boom")
+
+    try:
+        asyncio.run(job({"redis": redis}))
+    except RuntimeError:
+        pass
+    assert "cron:lock:x" not in redis.store
+
+
+def test_neworder_due_uma_vez_por_intervalo():
+    redis = FakeRedis()
+    ctx = {"redis": redis}
+    assert asyncio.run(worker.neworder_due(ctx, "nuyu")) is True
+    assert asyncio.run(worker.neworder_due(ctx, "nuyu")) is False
+    assert asyncio.run(worker.neworder_due(ctx, "aweber")) is True  # canal independente
+    assert asyncio.run(worker.neworder_due({}, "nuyu")) is True  # sem redis: sempre

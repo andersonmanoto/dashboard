@@ -817,13 +817,20 @@ class DatabaseRepository:
                 return None
         return None
 
-    def fetch_pending_nuyu_leads(self, limit: int = 50) -> list[dict]:
+    def fetch_pending_nuyu_leads(
+        self, limit: int = 50, lead_types: Optional[list[str]] = None
+    ) -> list[dict]:
+        """Pendentes da Nuyu; lead_types=None traz venda e abandono."""
         try:
-            response = (
+            query = (
                 self.client.table("nuyu_lead_queue")
                 .select("id, payload, attempts")
                 .eq("status", "pending")
-                .order("created_at")
+            )
+            if lead_types is not None:
+                query = query.in_("lead_type", list(lead_types))
+            response = (
+                query.order("created_at")
                 .limit(limit)
                 .execute()
             )
@@ -991,9 +998,15 @@ class DatabaseRepository:
         return None
 
     def fetch_pending_sales_bound_leads(
-        self, networks: Optional[list[str]] = None, limit: int = 50
+        self,
+        networks: Optional[list[str]] = None,
+        limit: int = 50,
+        lead_types: Optional[list[str]] = None,
     ) -> list[dict]:
-        """Pendentes da SalesBound, só das redes com URL configurada."""
+        """
+        Pendentes da SalesBound, só das redes com URL configurada;
+        lead_types=None traz venda e abandono.
+        """
         if networks is not None and not networks:
             return []
         try:
@@ -1007,6 +1020,8 @@ class DatabaseRepository:
             )
             if networks is not None:
                 query = query.in_("network", list(networks))
+            if lead_types is not None:
+                query = query.in_("lead_type", list(lead_types))
             response = query.order("created_at").limit(limit).execute()
             return response.data or []
         except Exception as e:
@@ -1210,13 +1225,20 @@ class DatabaseRepository:
                 return None
         return None
 
-    def fetch_pending_aweber_leads(self, limit: int = 50) -> list[dict]:
+    def fetch_pending_aweber_leads(
+        self, limit: int = 50, lead_types: Optional[list[str]] = None
+    ) -> list[dict]:
+        """Pendentes do AWeber; lead_types=None traz venda e abandono."""
         try:
-            response = (
+            query = (
                 self.client.table("aweber_lead_queue")
                 .select("id, lead_type, list_id, email, payload, attempts")
                 .eq("status", "pending")
-                .order("created_at")
+            )
+            if lead_types is not None:
+                query = query.in_("lead_type", list(lead_types))
+            response = (
+                query.order("created_at")
                 .limit(limit)
                 .execute()
             )

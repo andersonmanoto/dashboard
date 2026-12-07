@@ -1,6 +1,7 @@
 import asyncio
 from datetime import datetime, timedelta
-from functools import partial
+from functools import partial, wraps
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -15,6 +16,7 @@ from app.repositories.database import DatabaseRepository
 from app.services.event_processor import EventProcessor
 from app.services.lead_routing import (
     CHANNEL_SALESBOUND,
+    LEAD_ABANDON,
     LEAD_NEWORDER,
     LeadContext,
     LeadRouter,
@@ -93,6 +95,69 @@ async def task_process_webhook(
             db_repo.update_inbox_status(inbox_id, "failed", str(e))
 
         raise
+
+
+# Ritmo dos crons de lead: carrinho abandonado sai todo minuto, compra
+# aprovada (neworder) a cada 5 minutos. Nuyu, AWeber e SalesBound têm uma
+# fila só pros dois tipos, então o cron delas roda todo minuto e só inclui
+# venda quando passou o intervalo (marca no Redis, ver neworder_due).
+NEWORDER_INTERVAL_SECONDS = 5 * 60
+EVERY_MINUTE = set(range(60))
+EVERY_5_MINUTES = set(range(0, 60, 5))
+
+
+def single_run(name: str, ttl: int):
+    """
+    Impede que um cron atropele a rodada anterior dele mesmo: o cron() do
+    ARQ (unique) só evita duplicar o MESMO horário, não que a rodada das
+    10:01 ainda esteja rodando quando chega a das 10:02. Lock no Redis com
+    SET NX + EX: se a anterior ainda segura, esta rodada é pulada (a
+    próxima pega). O ttl cobre o timeout do cron, então um worker morto no
+    meio não trava o canal pra sempre. Sem redis no ctx (testes), roda direto.
+    """
+
+    def decorator(fn):
+        @wraps(fn)
+        async def wrapper(ctx, *args, **kwargs):
+            redis = ctx.get("redis")
+            if redis is None:
+                return await fn(ctx, *args, **kwargs)
+            key = f"cron:lock:{name}"
+            token = uuid4().hex
+            if not await redis.set(key, token, nx=True, ex=ttl):
+                logger.info(f"Cron {name}: rodada anterior ainda em andamento, pulando.")
+                return None
+            try:
+                return await fn(ctx, *args, **kwargs)
+            finally:
+                try:
+                    if await redis.get(key) in (token, token.encode()):
+                        await redis.delete(key)
+                except Exception:
+                    logger.warning(f"Cron {name}: falha ao soltar o lock (expira sozinho).")
+
+        return wrapper
+
+    return decorator
+
+
+async def neworder_due(ctx, channel: str) -> bool:
+    """
+    Se esta rodada também envia compra aprovada. Marca no Redis com
+    validade de 4min30s: com os crons disparando no segundo 0, a venda sai
+    de 5 em 5 minutos, e se uma rodada for pulada (lock) a seguinte pega a
+    venda em vez de esperar mais 5 minutos. Sem redis (testes): sempre.
+    """
+    redis = ctx.get("redis")
+    if redis is None:
+        return True
+    key = f"cron:neworder_sent:{channel}"
+    return bool(await redis.set(key, "1", nx=True, ex=NEWORDER_INTERVAL_SECONDS - 30))
+
+
+def _lead_types(include_neworder: bool) -> list[str] | None:
+    """None = venda e abandono; senão só abandono."""
+    return None if include_neworder else [LEAD_ABANDON]
 
 
 async def task_sync_slicktext_item(ctx, queue_id: str):
@@ -185,6 +250,7 @@ async def cron_sync_slicktext_approved(ctx):
     )
 
 
+@single_run("nuyu", ttl=90)
 async def cron_send_nuyu_leads(ctx):
     """
     Lê a fila nuyu_lead_queue (leads de neworder/abandon já montados
@@ -196,7 +262,12 @@ async def cron_send_nuyu_leads(ctx):
     db_repo: DatabaseRepository = ctx["db_repo"]
     settings = get_settings()
 
-    pending = await asyncio.to_thread(db_repo.fetch_pending_nuyu_leads, limit=50)
+    include_neworder = await neworder_due(ctx, "nuyu")
+    pending = await asyncio.to_thread(
+        db_repo.fetch_pending_nuyu_leads,
+        limit=50,
+        lead_types=_lead_types(include_neworder),
+    )
     if not pending:
         return
 
@@ -253,6 +324,7 @@ def abandon_webhook_headers(settings) -> dict:
     return headers
 
 
+@single_run("abandon_webhook", ttl=120)
 async def cron_send_abandon_webhooks(ctx):
     """
     Lê a abandon_webhook_queue (todo carrinho abandonado, JSON padronizado)
@@ -410,6 +482,7 @@ def route_sales_bound_leads(
     return to_send
 
 
+@single_run("sales_bound", ttl=90)
 async def cron_send_sales_bound_leads(ctx):
     """
     Lê a sales_bound_lead_queue e reenvia o MESMO corpo, com o mesmo
@@ -418,6 +491,10 @@ async def cron_send_sales_bound_leads(ctx):
       - JVZoo/BuyGoods: payload original da rede, enfileirado pelo
         EventProcessor (venda front; BuyGoods também carrinho).
     Rede sem URL configurada não é lida: a fila dela só acumula.
+
+    Carrinho todo minuto, venda de 5 em 5 minutos (neworder_due). O teto
+    de max_per_tick (firewall da SalesBound: 5/min) vale pros dois juntos;
+    na rodada de venda ela tem prioridade e o carrinho completa o lote.
     """
     db_repo: DatabaseRepository = ctx["db_repo"]
     settings = get_settings()
@@ -428,9 +505,23 @@ async def cron_send_sales_bound_leads(ctx):
 
     max_per_tick = max(1, int(getattr(settings, "sales_bound_max_per_tick", 5)))
     interval = float(getattr(settings, "sales_bound_send_interval_seconds", 2.0))
-    pending = await asyncio.to_thread(
-        db_repo.fetch_pending_sales_bound_leads, sorted(urls), max_per_tick
-    )
+    networks = sorted(urls)
+    pending = []
+    if await neworder_due(ctx, "sales_bound"):
+        pending = await asyncio.to_thread(
+            db_repo.fetch_pending_sales_bound_leads,
+            networks,
+            max_per_tick,
+            lead_types=[LEAD_NEWORDER],
+        )
+    room = max_per_tick - len(pending)
+    if room > 0:
+        pending += await asyncio.to_thread(
+            db_repo.fetch_pending_sales_bound_leads,
+            networks,
+            room,
+            lead_types=[LEAD_ABANDON],
+        )
     if not pending:
         return
 
@@ -568,6 +659,7 @@ async def cron_sync_redtrack_creatives(ctx):
         logger.exception("Falha na coleta de criativos do RedTrack")
 
 
+@single_run("aweber", ttl=90)
 async def cron_send_aweber_leads(ctx):
     """
     Lê a fila aweber_lead_queue (leads de venda/abandono de todas as redes já
@@ -582,7 +674,12 @@ async def cron_send_aweber_leads(ctx):
     if not settings.aweber_enabled:
         return
 
-    pending = await asyncio.to_thread(db_repo.fetch_pending_aweber_leads, limit=50)
+    include_neworder = await neworder_due(ctx, "aweber")
+    pending = await asyncio.to_thread(
+        db_repo.fetch_pending_aweber_leads,
+        limit=50,
+        lead_types=_lead_types(include_neworder),
+    )
     if not pending:
         return
 
@@ -627,6 +724,7 @@ async def cron_send_aweber_leads(ctx):
     logger.info(f"{len(pending)} lead(s) processado(s) pro AWeber.")
 
 
+@single_run("slicktext_abandon", ttl=270)
 async def cron_send_slicktext_abandons(ctx):
     """
     Lê os abandonos da slicktext_sync_queue (carrinhos das 3 redes, já
@@ -734,16 +832,15 @@ class WorkerSettings:
     ]
 
     # AGENDAMENTO DO CRON: só enfileira, timeout curto é suficiente
+    # Carrinho abandonado: todo minuto. Compra aprovada: a cada 5 minutos
+    # (nos crons que misturam os dois, quem decide é o neworder_due). Os de
+    # todo minuto têm @single_run pra uma rodada não atropelar a anterior.
     cron_jobs = [
-        cron(cron_sync_slicktext_approved, minute={0, 15, 30, 45}, timeout=35),
-        cron(
-            cron_send_nuyu_leads,
-            minute={0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55},
-            timeout=60,
-        ),
-        # Todo minuto: é venda, e a SalesBound recebia na hora antes de passar
-        # por nós. Sem nenhuma URL da SalesBound a função sai sem consultar nada.
-        cron(cron_send_sales_bound_leads, minute=set(range(60)), timeout=60),
+        # Compra aprovada (SlickText): só enfileira os itens, a cada 5 min
+        cron(cron_sync_slicktext_approved, minute=EVERY_5_MINUTES, timeout=35),
+        cron(cron_send_nuyu_leads, minute=EVERY_MINUTE, timeout=60),
+        # Sem nenhuma URL da SalesBound a função sai sem consultar nada.
+        cron(cron_send_sales_bound_leads, minute=EVERY_MINUTE, timeout=60),
         cron(
             cron_send_redtrack_conversions,
             minute={2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 52, 57},
@@ -754,27 +851,15 @@ class WorkerSettings:
             minute={1, 16, 31, 46},
             timeout=240,
         ),
-        cron(
-            cron_send_slicktext_abandons,
-            minute={3, 8, 13, 18, 23, 28, 33, 38, 43, 48, 53, 58},
-            timeout=240,
-        ),
+        cron(cron_send_slicktext_abandons, minute=EVERY_MINUTE, timeout=240),
         cron(cron_send_slicktext_inputs, minute=set(range(60)), timeout=120),
         cron(
             cron_sweep_slicktext_inputs,
             minute={6, 16, 26, 36, 46, 56},
             timeout=60,
         ),
-        cron(
-            cron_send_abandon_webhooks,
-            minute={1, 6, 11, 16, 21, 26, 31, 36, 41, 46, 51, 56},
-            timeout=90,
-        ),
-        cron(
-            cron_send_aweber_leads,
-            minute={4, 9, 14, 19, 24, 29, 34, 39, 44, 49, 54, 59},
-            timeout=60,
-        ),
+        cron(cron_send_abandon_webhooks, minute=EVERY_MINUTE, timeout=90),
+        cron(cron_send_aweber_leads, minute=EVERY_MINUTE, timeout=60),
     ]
 
     max_jobs = 20  # quantos jobs (incluindo os de sync) rodam em paralelo
