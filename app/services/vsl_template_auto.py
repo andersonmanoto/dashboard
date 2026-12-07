@@ -87,14 +87,22 @@ async def fetch_product_urls(settings: Settings, produto: str) -> list[dict] | N
 
 
 async def fetch_dashboard_niche(settings: Settings, produto: str) -> str | None:
-    """Nome do nicho (niches.name) do produto no dashboard, ou None."""
+    """
+    Nome do nicho (niches.name) do produto no dashboard, ou None. Duas
+    consultas: não tem FK products -> niches, então embed niches(name) dá
+    PGRST200.
+    """
     db = await create_async_client(settings.supabase_url, settings.supabase_key)
     rows = (
-        await db.table("products").select("niches(name)").ilike("name", produto).limit(1).execute()
+        await db.table("products").select("niche_id").ilike("name", produto).limit(1).execute()
     ).data
-    if not rows:
+    niche_id = (rows[0] or {}).get("niche_id") if rows else None  # type: ignore[union-attr]
+    if not niche_id:
         return None
-    return ((rows[0] or {}).get("niches") or {}).get("name")  # type: ignore[union-attr]
+    niches = (
+        await db.table("niches").select("name").eq("id", niche_id).limit(1).execute()
+    ).data
+    return (niches[0] or {}).get("name") if niches else None  # type: ignore[union-attr]
 
 
 async def register_sales_pages(
