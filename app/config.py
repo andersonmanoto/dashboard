@@ -28,7 +28,6 @@ class Settings(BaseSettings):
     # Segurança
     webhook_secret: str
     upload_api_key: str
-    reports_api_key: str
     funnel_sync_api_key: str = ""
     redtrack_offers_api_key: str = ""
     slicktext_setup_endpoint_key: str = ""
@@ -45,16 +44,6 @@ class Settings(BaseSettings):
     redis_host: str = "redis"
     redis_port: int = 6379
     redis_password: str | None = None
-
-    # Resend (Email)
-    resend_api_key: str = ""
-    email_from: str = "reports@dash.tigeroffers.com"
-    report_target_emails: str = "andersonmano@tigeroffers.com"
-    chargeback_target_emails: str = "andersonmano@tigeroffers.com"
-    netrevenue_target_emails: str = "andersonmano@tigeroffers.com"
-    affiliate_report_bcc_emails: str = (
-        "andersonmano@tigeroffers.com,douglasferreira@tigeroffers.com"
-    )
 
     # Web Scanner
     scanner_secret_token: str
