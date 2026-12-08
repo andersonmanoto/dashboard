@@ -1,4 +1,5 @@
 import asyncio
+import json
 from datetime import datetime, timedelta
 from functools import partial, wraps
 from uuid import uuid4
@@ -206,6 +207,7 @@ async def startup(ctx):
         lead_router=lead_router,
         sales_bound_networks=settings.sales_bound_enqueue_networks,
         abandon_webhook_enabled=True,
+        helpgrid_enabled=True,
     )
 
     logger.info("Worker pronto e conectado ao Redis.")
@@ -372,6 +374,58 @@ async def cron_send_abandon_webhooks(ctx):
                 )
 
     logger.info(f"{len(pending)} carrinho(s) processado(s) pro webhook de abandono.")
+
+
+def helpgrid_delivered(status_code: int, text: str) -> bool:
+    """
+    A HelpGrid responde 200 até pra payload inválido ({"message":"Invalid
+    data"}); só {"message":"OK"} é entrega de verdade.
+    """
+    if not 200 <= status_code < 300:
+        return False
+    try:
+        return str(json.loads(text).get("message", "")).strip().upper() == "OK"
+    except (ValueError, AttributeError):
+        return False
+
+
+@single_run("helpgrid_leads", ttl=120)
+async def cron_send_helpgrid_leads(ctx):
+    """
+    Lê a helpgrid_lead_queue (carrinho abandonado da JVZoo, payload cru) e faz
+    o POST JSON na URL do produto gravada na linha. Só {"message":"OK"} conta
+    como enviado; o resto volta pra fila até 5 tentativas.
+    """
+    db_repo: DatabaseRepository = ctx["db_repo"]
+    pending = await asyncio.to_thread(db_repo.fetch_pending_helpgrid_leads, limit=100)
+    if not pending:
+        return
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        for row in pending:
+            queue_id = row["id"]
+            attempts = row.get("attempts", 0)
+            try:
+                response = await client.post(row["url"], json=row.get("payload") or {})
+                if helpgrid_delivered(response.status_code, response.text):
+                    await asyncio.to_thread(db_repo.mark_helpgrid_lead_sent, queue_id)
+                    logger.info(
+                        f"Lead enviado pra HelpGrid | email={row.get('email')} "
+                        f"| queue_id={queue_id}"
+                    )
+                else:
+                    error = f"HTTP {response.status_code}: {response.text[:200]}"
+                    logger.warning(f"HelpGrid recusou {queue_id}: {error}")
+                    await asyncio.to_thread(
+                        db_repo.mark_helpgrid_lead_failed, queue_id, attempts, error
+                    )
+            except httpx.RequestError as exc:
+                logger.warning(f"Erro de rede na HelpGrid {queue_id}: {exc}")
+                await asyncio.to_thread(
+                    db_repo.mark_helpgrid_lead_failed, queue_id, attempts, str(exc)
+                )
+
+    logger.info(f"{len(pending)} lead(s) processado(s) pra HelpGrid.")
 
 
 def sales_bound_delivered(status_code: int, text: str, network: str = "DigiStore24") -> bool:
@@ -859,6 +913,7 @@ class WorkerSettings:
             timeout=60,
         ),
         cron(cron_send_abandon_webhooks, minute=EVERY_MINUTE, timeout=90),
+        cron(cron_send_helpgrid_leads, minute=EVERY_MINUTE, timeout=90),
         cron(cron_send_aweber_leads, minute=EVERY_MINUTE, timeout=60),
     ]
 

@@ -967,6 +967,99 @@ class DatabaseRepository:
         except Exception as e:
             logger.error(f"Erro ao marcar abandono {queue_id} como falho: {e}")
 
+    # --- HelpGrid ------------------------------------------------------------
+
+    def get_helpgrid_account(self, product_id) -> Optional[dict]:
+        """Conta HelpGrid active do produto (id, abandon_url) ou None."""
+        response = (
+            self.client.table("helpgrid_accounts")
+            .select("id, name, abandon_url")
+            .eq("product_id", str(product_id))
+            .eq("status", "active")
+            .limit(1)
+            .execute()
+        )
+        return response.data[0] if response.data else None
+
+    def enqueue_helpgrid_lead(self, row: dict, max_retries: int = 3) -> Optional[dict]:
+        """
+        Insere um lead na helpgrid_lead_queue. Unique em abandoned_cart_id:
+        carrinho já enfileirado não duplica (devolve None). Retry só em erro
+        de transporte (timeout/conexão com o Supabase).
+        """
+        for attempt in range(1, max_retries + 1):
+            try:
+                response = self.client.table("helpgrid_lead_queue").insert(row).execute()
+                return response.data[0] if response.data else None
+            except httpx.TransportError as exc:
+                if attempt == max_retries:
+                    logger.error(
+                        f"Erro ao enfileirar lead HelpGrid: esgotou {max_retries} "
+                        f"tentativas ({type(exc).__name__}): {exc}"
+                    )
+                    return None
+                wait = 2**attempt
+                logger.warning(
+                    f"Erro ao enfileirar lead HelpGrid: tentativa {attempt}/{max_retries} "
+                    f"falhou ({type(exc).__name__}). Retentando em {wait}s..."
+                )
+                time.sleep(wait)
+            except Exception as e:
+                logger.error(f"Erro ao enfileirar lead HelpGrid: {e}")
+                return None
+        return None
+
+    def fetch_pending_helpgrid_leads(self, limit: int = 100) -> list[dict]:
+        try:
+            response = (
+                self.client.table("helpgrid_lead_queue")
+                .select("id, url, email, payload, attempts")
+                .eq("status", "pending")
+                .order("created_at")
+                .limit(limit)
+                .execute()
+            )
+            return response.data or []
+        except Exception as e:
+            logger.error(f"Erro ao buscar a helpgrid_lead_queue: {e}")
+            return []
+
+    def mark_helpgrid_lead_sent(self, queue_id: str) -> None:
+        try:
+            now = datetime.now(timezone.utc).isoformat()
+            (
+                self.client.table("helpgrid_lead_queue")
+                .update(
+                    {"status": "sent", "sent_at": now, "updated_at": now, "last_error": None}
+                )
+                .eq("id", queue_id)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Erro ao marcar lead HelpGrid {queue_id} como enviado: {e}")
+
+    def mark_helpgrid_lead_failed(
+        self, queue_id: str, attempts: int, error: str, max_attempts: int = 5
+    ) -> None:
+        try:
+            new_attempts = attempts + 1
+            status = "failed" if new_attempts >= max_attempts else "pending"
+            (
+                self.client.table("helpgrid_lead_queue")
+                .update(
+                    {
+                        "status": status,
+                        "attempts": new_attempts,
+                        "last_error": error[:500],
+                        "updated_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                )
+                .eq("id", queue_id)
+                .execute()
+            )
+        except Exception as e:
+            logger.error(f"Erro ao marcar lead HelpGrid {queue_id} como falho: {e}")
+
     def enqueue_sales_bound_lead(self, row: dict, max_retries: int = 3) -> Optional[dict]:
         """
         Insere um lead de JVZoo/BuyGoods na sales_bound_lead_queue (linha já

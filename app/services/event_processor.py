@@ -61,6 +61,7 @@ class EventProcessor:
         lead_router: Optional[LeadRouter] = None,
         sales_bound_networks: Optional[frozenset[str]] = None,
         abandon_webhook_enabled: bool = False,
+        helpgrid_enabled: bool = False,
     ):
         """
         Inicializa o processador.
@@ -106,6 +107,10 @@ class EventProcessor:
                 (qualquer rede, sem roteamento) vai pra abandon_webhook_queue
                 (webhook do Douglas). Desligado por padrão: só a API e o
                 worker ligam, nunca backfill/retro.
+            helpgrid_enabled (bool): Se True, carrinho abandonado da JVZoo de
+                produto com conta em helpgrid_accounts vai pra
+                helpgrid_lead_queue (payload cru da JVZoo). Desligado por
+                padrão: só a API e o worker ligam, nunca backfill/retro.
         """
         self.db = db_repo
         self.slack = slack_service
@@ -123,6 +128,7 @@ class EventProcessor:
         self.router = lead_router or ALLOW_ALL
         self.sales_bound_networks = sales_bound_networks or frozenset()
         self.abandon_webhook_enabled = abandon_webhook_enabled
+        self.helpgrid_enabled = helpgrid_enabled
 
     # --- Roteamento por canal ---------------------------------------------
 
@@ -959,6 +965,41 @@ class EventProcessor:
         except Exception:
             logger.exception(f"Falha ao enfileirar abandono no webhook de abandono ({context})")
 
+    def _enqueue_helpgrid_abandon(self, cart_data: dict, cart: dict, payload: dict) -> None:
+        """
+        Carrinho abandonado da JVZoo pra helpgrid_lead_queue, com o payload
+        exatamente como a JVZoo mandou (é o formato que a HelpGrid aceita).
+        Só produto com conta active em helpgrid_accounts; carrinho sem
+        product_id (checkout JVZoo não cadastrado) fica de fora. Sem
+        roteamento por canal. Nunca derruba o processamento do carrinho.
+        """
+        context = f"abandon {cart_data.get('customer_email')}"
+        try:
+            product_id = cart_data.get("product_id")
+            if not product_id:
+                logger.info(
+                    f"HelpGrid: carrinho JVZoo sem product_id (checkout "
+                    f"{cart_data.get('product_codename')} não cadastrado) ({context})"
+                )
+                return
+            account = self.db.get_helpgrid_account(product_id)
+            if not account:
+                return
+            row = {
+                "lead_type": "abandon",
+                "helpgrid_account_id": account["id"],
+                "url": account["abandon_url"].strip(),
+                "email": cart_data.get("customer_email") or None,
+                "payload": payload,
+                "abandoned_cart_id": str(cart.get("id")) if cart.get("id") else None,
+            }
+            if self.db.enqueue_helpgrid_lead(row):
+                logger.info(f"Abandono enfileirado pra HelpGrid ({account['name']}) | {context}")
+            else:
+                logger.warning(f"Abandono NÃO enfileirado pra HelpGrid ({context})")
+        except Exception:
+            logger.exception(f"Falha ao enfileirar abandono HelpGrid ({context})")
+
     async def process_buygoods_abandon_cart(self, payload: dict) -> bool:
         """
         Processa o payload de carrinho abandonado da BuyGoods.
@@ -1094,6 +1135,11 @@ class EventProcessor:
             if result and self.abandon_webhook_enabled:
                 await asyncio.to_thread(
                     self._enqueue_abandon_webhook, cart_data, result, NetworkType.JVZOO
+                )
+
+            if result and self.helpgrid_enabled:
+                await asyncio.to_thread(
+                    self._enqueue_helpgrid_abandon, cart_data, result, payload
                 )
 
             if result and self.nuyu_lead_enabled and self._routed_cart(CHANNEL_NUYU, cart_data):
