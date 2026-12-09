@@ -6,8 +6,8 @@ cada `SYNC_INTERVAL_SECONDS` (300). Spec completa: `WORKER-SINCRONIZACAO.md`.
 ## Rodar
 
 ```sh
-# uma vez, no AffiliatePortal
-psql "$PORTAL_DATABASE_URL" -f portal_sync/migrations/20261209_portal_sync_control.sql
+# uma vez, no affiliateDash (SQL editor), depois do papel reader
+migrations/20261209_portal_sync_log_affiliatedash.sql
 
 # VPS: .env.portal-sync na raiz do repo (modelo em portal_sync/.env.portal-sync.example)
 podman-compose build portal_sync && podman-compose up -d portal_sync
@@ -16,37 +16,41 @@ podman-compose build portal_sync && podman-compose up -d portal_sync
 cd portal_sync && python -m portal_sync --once
 ```
 
-`PORTAL_DATABASE_URL` precisa ser conexão direta ou pooler em modo sessão
-(5432): o `pg_advisory_lock` não funciona no pooler em modo transação.
+`AFFILIATE_DASH_DATABASE_URL` precisa ser conexão direta ou pooler em modo
+sessão (5432): o `pg_advisory_lock` (tomado na conexão de log) não funciona no
+pooler em modo transação.
 
 ## Log de sincronização
 
-Tudo fica no portal (`SYNC_LOG_RETENTION_DAYS`, padrão 30 dias):
+Fica no **affiliateDash**, schema `portal_sync` (fora da API, sem acesso de
+anon/authenticated; até 09/12 ficava no schema `portal` do AffiliatePortal,
+que tem muita gente com acesso). Retenção: `SYNC_LOG_RETENTION_DAYS`, padrão
+30 dias.
 
-- `portal.sync_runs`: uma linha por entidade por ciclo (lidas, elegíveis,
+- `portal_sync.sync_runs`: uma linha por entidade por ciclo (lidas, elegíveis,
   gravadas, apagadas, puladas, status, erro). `entity = 'cycle'` = o ciclo
   inteiro caiu (origem fora do ar etc.).
-- `portal.sync_run_items`: uma linha por registro que **mudou ou falhou**.
+- `portal_sync.sync_run_items`: uma linha por registro que **mudou ou falhou**.
   Linha igual à origem não gera item.
-- Views `portal.sync_cycles` (resumo por ciclo) e `portal.sync_log` (itens com
+- Views `portal_sync.sync_cycles` (resumo por ciclo) e `portal_sync.sync_log` (itens com
   o contexto do ciclo).
 
 ```sql
 -- últimos ciclos
-select * from portal.sync_cycles order by started_at desc limit 20;
+select * from portal_sync.sync_cycles order by started_at desc limit 20;
 
 -- o que mudou/falhou no último ciclo
-select entity, action, record_id, detail from portal.sync_log
-where cycle_id = (select cycle_id from portal.sync_cycles order by started_at desc limit 1)
+select entity, action, record_id, detail from portal_sync.sync_log
+where cycle_id = (select cycle_id from portal_sync.sync_cycles order by started_at desc limit 1)
 order by created_at;
 
 -- problemas de cadastro na origem (FK ausente, e-mail inválido)
 select distinct on (record_id, detail->>'reason') created_at, entity, record_id, detail
-from portal.sync_log where action = 'skipped'
+from portal_sync.sync_log where action = 'skipped'
 order by record_id, detail->>'reason', created_at desc;
 
 -- histórico de um produto/checkout/asset
-select created_at, entity, action, detail from portal.sync_log
+select created_at, entity, action, detail from portal_sync.sync_log
 where record_id = '<uuid>' order by created_at desc;
 ```
 
@@ -58,7 +62,7 @@ Ações: `inserted`, `updated` (`detail.changes` com de/para), `restored`,
 E-mails aparecem mascarados (`v***@dominio.com`).
 
 `synced_at` só muda quando a linha é de fato escrita; a última leitura com
-sucesso de cada entidade está em `portal.sync_state.last_success_at`.
+sucesso de cada entidade está em `portal_sync.sync_state.last_success_at`.
 
 ## Pendências
 

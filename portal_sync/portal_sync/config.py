@@ -9,7 +9,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class Settings:
     interval_seconds: int
-    # Dias de sync_runs/sync_run_items guardados no portal.
+    # Dias de sync_runs/sync_run_items guardados (affiliateDash, schema portal_sync).
     log_retention_days: int
     affiliate_dash_url: str
     portal_url: str

@@ -14,8 +14,8 @@ from .runs import RunRecorder
 
 log = logging.getLogger(__name__)
 
-# Chave fixa do pg_advisory_lock no portal: um ciclo por vez, mesmo com
-# duas instâncias do container no ar.
+# Chave fixa do pg_advisory_lock, tomado na conexão de log (affiliateDash):
+# um ciclo por vez, mesmo com duas instâncias do container no ar.
 ADVISORY_LOCK_KEY = 7_420_310_001
 
 
@@ -26,7 +26,7 @@ def _load_resolver(cur: psycopg.Cursor) -> rules.AffiliateResolver:
 
 def run_cycle(source_url: str, portal_url: str, retention_days: int) -> bool:
     """Roda um ciclo. False se outro ciclo segurava o lock."""
-    with db.connect_portal(portal_url, autocommit=True) as control:
+    with db.connect_log(source_url) as control:
         got = control.execute(
             "SELECT pg_try_advisory_lock(%s) AS ok", (ADVISORY_LOCK_KEY,)
         ).fetchone()["ok"]

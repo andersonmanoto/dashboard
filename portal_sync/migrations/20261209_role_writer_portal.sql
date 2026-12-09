@@ -1,4 +1,4 @@
--- Rodar no AffiliatePortal (SQL editor), DEPOIS de 20261209_portal_sync_control.sql.
+-- Rodar no AffiliatePortal (SQL editor).
 -- Papel do worker portal_sync: escreve só no schema portal, só nas tabelas
 -- que o worker usa. Não enxerga auth, storage, public nem as demais tabelas.
 -- Trocar SENHA_AQUI antes de rodar (ex.: `openssl rand -hex 32`).
@@ -7,8 +7,7 @@
 -- `authenticated`. Sem o atributo, o worker não leria nem gravaria nada.
 -- O acesso continua limitado pelos GRANTs abaixo.
 --
--- Conexão (pooler em modo SESSÃO, porta 5432 — o pg_advisory_lock não
--- funciona no modo transação, 6543; host no botão Connect):
+-- Conexão (pooler em modo SESSÃO, porta 5432; host no botão Connect):
 --   postgresql://portal_sync_writer.bkmzxjkjstfmsodekbhm:<senha>@<host-do-pooler>:5432/postgres
 
 create role portal_sync_writer
@@ -38,17 +37,8 @@ grant select, insert, update, delete on
     portal.asset_access
 to portal_sync_writer;
 
--- Log e estado do worker (DELETE = retenção de SYNC_LOG_RETENTION_DAYS).
-grant select, insert, update, delete on
-    portal.sync_runs,
-    portal.sync_run_items,
-    portal.sync_state
-to portal_sync_writer;
-grant usage, select on sequence
-    portal.sync_runs_id_seq,
-    portal.sync_run_items_id_seq
-to portal_sync_writer;
-grant select on portal.sync_cycles, portal.sync_log to portal_sync_writer;
+-- Log e estado do worker ficam no affiliateDash, schema portal_sync
+-- (20261209_portal_sync_log_affiliatedash.sql); este papel não toca neles.
 
 -- Os CHECKs de affiliates, product_access e asset_access chamam esta função;
 -- sem EXECUTE o INSERT falha com 42501 (permission denied for function).

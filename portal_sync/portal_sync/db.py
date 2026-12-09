@@ -24,6 +24,25 @@ def connect_source(url: str) -> psycopg.Connection:
     return conn
 
 
+def connect_log(url: str) -> psycopg.Connection:
+    """affiliateDash, schema portal_sync: log, estado e lock do worker.
+
+    Mesmo papel da leitura (portal_sync_reader), que só tem escrita nesse
+    schema. O papel nasce com default_transaction_read_only = on; esta
+    sessão desliga para poder gravar o log. Autocommit: o registro do run
+    sobrevive ao rollback da entidade.
+    """
+    conn = psycopg.connect(
+        url,
+        autocommit=True,
+        row_factory=dict_row,
+        prepare_threshold=None,
+        application_name="portal_sync_log",
+    )
+    conn.execute("SET default_transaction_read_only = off")
+    return conn
+
+
 def connect_portal(url: str, *, autocommit: bool = False) -> psycopg.Connection:
     return psycopg.connect(
         url,

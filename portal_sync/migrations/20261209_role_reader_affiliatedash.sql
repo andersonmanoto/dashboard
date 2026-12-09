@@ -1,6 +1,7 @@
 -- Rodar no affiliateDash (SQL editor).
--- Papel só de leitura para o worker portal_sync: SELECT nas 8 tabelas do
--- catálogo e nada mais. Trocar SENHA_AQUI antes de rodar (ex.:
+-- Papel do worker portal_sync: SELECT nas 8 tabelas do catálogo. A única
+-- escrita é no schema portal_sync (log/estado/lock), com GRANTs dados em
+-- 20261209_portal_sync_log_affiliatedash.sql. Trocar SENHA_AQUI antes de rodar (ex.:
 -- `openssl rand -hex 32`, que não tem caractere que precise de escape na URL).
 --
 -- BYPASSRLS: as 8 tabelas têm RLS ligado e nenhuma policy para este papel.
