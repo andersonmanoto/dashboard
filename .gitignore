@@ -1,6 +1,7 @@
 __pycache__/
 *.pyc
 .env
+.env.portal-sync
 .envrc
 venv/
 .idea/

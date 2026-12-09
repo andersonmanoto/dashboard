@@ -66,6 +66,21 @@ services:
 
     stop_grace_period: 30s
 
+  # Sincroniza o catálogo do affiliateDash para o schema portal do
+  # AffiliatePortal a cada 5 min (ver portal_sync/README.md). Imagem própria
+  # e env próprio: as credenciais do portal não entram no .env da API.
+  portal_sync:
+    build: ./portal_sync
+    image: localhost/dashhook/portal-sync:1.0.0
+    container_name: dashhook-portal-sync
+    restart: unless-stopped
+    network_mode: host
+
+    env_file:
+      - .env.portal-sync
+
+    stop_grace_period: 60s
+
   redis:
     image: docker.io/library/redis:7-alpine
     container_name: dashhook-redis

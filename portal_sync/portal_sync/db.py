@@ -1,0 +1,181 @@
+"""Conexões e helpers SQL do portal."""
+
+from __future__ import annotations
+
+from typing import Any, Iterable, Sequence
+
+import psycopg
+from psycopg import sql
+from psycopg.rows import dict_row
+
+SCHEMA = "portal"
+
+
+def connect_source(url: str) -> psycopg.Connection:
+    """affiliateDash: só leitura, autocommit (cada SELECT é independente)."""
+    conn = psycopg.connect(
+        url,
+        autocommit=True,
+        row_factory=dict_row,
+        prepare_threshold=None,
+        application_name="portal_sync",
+    )
+    conn.execute("SET default_transaction_read_only = on")
+    return conn
+
+
+def connect_portal(url: str, *, autocommit: bool = False) -> psycopg.Connection:
+    return psycopg.connect(
+        url,
+        autocommit=autocommit,
+        row_factory=dict_row,
+        prepare_threshold=None,
+        application_name="portal_sync",
+    )
+
+
+def table(name: str) -> sql.Composed:
+    return sql.SQL("{}.{}").format(sql.Identifier(SCHEMA), sql.Identifier(name))
+
+
+def _upsert_query(table_name: str, cols: list[str], soft_delete: bool) -> sql.Composed:
+    target = table(table_name)
+    insert_cols = cols + ["synced_at"]
+    values = [sql.Placeholder(c) for c in cols] + [sql.SQL("now()")]
+    updates = [
+        sql.SQL("{} = excluded.{}").format(sql.Identifier(c), sql.Identifier(c))
+        for c in cols
+        if c != "id"
+    ]
+    updates.append(sql.SQL("synced_at = excluded.synced_at"))
+    if soft_delete:
+        updates.append(sql.SQL("deleted_at = NULL"))
+    return sql.SQL(
+        "INSERT INTO {t} ({cols}) VALUES ({vals}) "
+        "ON CONFLICT (id) DO UPDATE SET {updates} "
+        "WHERE {t}.source_updated_at IS NULL "
+        "OR {t}.source_updated_at <= excluded.source_updated_at"
+    ).format(
+        t=target,
+        cols=sql.SQL(", ").join(sql.Identifier(c) for c in insert_cols),
+        vals=sql.SQL(", ").join(values),
+        updates=sql.SQL(", ").join(updates),
+    )
+
+
+def _short(value: Any) -> Any:
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    text = str(value)
+    return text if len(text) <= 200 else f"({len(text)} caracteres)"
+
+
+def _diff(old: Any, new: Any) -> dict:
+    return {"de": _short(old), "para": _short(new)}
+
+
+def apply_upserts(
+    cur: psycopg.Cursor,
+    table_name: str,
+    columns: Sequence[str],
+    rows: Iterable[dict],
+    *,
+    soft_delete: bool = True,
+) -> list[dict]:
+    """Upsert por id, gravando só o que mudou; devolve os itens do log.
+
+    Compara cada linha com a cópia atual do portal:
+      - não existe                    -> inserted
+      - portal com source_updated_at
+        mais novo que a origem        -> skipped (reason=portal_newer), não grava
+      - tinha deleted_at              -> restored (+ campos alterados)
+      - algum campo diferente         -> updated (changes={campo: {de, para}})
+      - só o updated_at da origem
+        andou                         -> grava em silêncio, sem item
+      - igual                         -> não grava (synced_at = última cópia
+                                         de fato escrita)
+    """
+    rows = list(rows)
+    if not rows:
+        return []
+
+    cols = list(columns) + ["source_updated_at"]
+    extra = ", deleted_at" if soft_delete else ""
+    cur.execute(
+        sql.SQL("SELECT {cols}" + extra + " FROM {t}").format(
+            cols=sql.SQL(", ").join(sql.Identifier(c) for c in cols),
+            t=table(table_name),
+        )
+    )
+    current = {r["id"]: r for r in cur.fetchall()}
+    query = _upsert_query(table_name, cols, soft_delete)
+
+    items: list[dict] = []
+    for row in rows:
+        values = {c: row.get(c) for c in cols}
+        old = current.get(row["id"])
+        if old is None:
+            action, detail = "inserted", {}
+        else:
+            old_ts, new_ts = old["source_updated_at"], values["source_updated_at"]
+            if old_ts is not None and new_ts is not None and old_ts > new_ts:
+                items.append(
+                    {
+                        "record_id": row["id"],
+                        "action": "skipped",
+                        "detail": {"reason": "portal_newer"},
+                    }
+                )
+                continue
+            changed = [c for c in columns if c != "id" and old.get(c) != values.get(c)]
+            revived = soft_delete and old.get("deleted_at") is not None
+            if not changed and not revived and old_ts == new_ts:
+                continue
+            detail = {"changes": {c: _diff(old.get(c), values.get(c)) for c in changed}}
+            if revived:
+                action = "restored"
+            elif changed:
+                action = "updated"
+            else:
+                action = None
+        cur.execute(query, values)
+        if action:
+            items.append({"record_id": row["id"], "action": action, "detail": detail})
+    return items
+
+
+def soft_delete_missing(cur: psycopg.Cursor, table_name: str, keep_ids: set) -> list:
+    """Marca deleted_at nas linhas vivas cujo id não está em keep_ids."""
+    cur.execute(
+        sql.SQL(
+            "UPDATE {t} SET deleted_at = now(), synced_at = now() "
+            "WHERE deleted_at IS NULL AND NOT (id = ANY(%s::uuid[])) RETURNING id"
+        ).format(t=table(table_name)),
+        (list(keep_ids),),
+    )
+    return [r["id"] for r in cur.fetchall()]
+
+
+def existing_ids(cur: psycopg.Cursor, table_name: str) -> set:
+    cur.execute(sql.SQL("SELECT id FROM {t}").format(t=table(table_name)))
+    return {r["id"] for r in cur.fetchall()}
+
+
+def error_text(exc: BaseException) -> str:
+    """Mensagem curta do erro, sem DETAIL (que pode trazer e-mails/valores)."""
+    if isinstance(exc, psycopg.Error):
+        diag = exc.diag
+        parts = [p for p in (exc.sqlstate, diag.message_primary) if p]
+        if diag.table_name:
+            parts.append(f"tabela={diag.table_name}")
+        if diag.constraint_name:
+            parts.append(f"constraint={diag.constraint_name}")
+        if parts:
+            return " | ".join(parts)[:1000]
+    return f"{type(exc).__name__}: {exc}"[:1000]
+
+
+def fetch_all(conn: psycopg.Connection, query: str, params: Any = None) -> list[dict]:
+    with conn.cursor() as cur:
+        cur.execute(query, params)
+        return cur.fetchall()
