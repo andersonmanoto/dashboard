@@ -111,6 +111,7 @@ def apply_upserts(
     query = _upsert_query(table_name, cols, soft_delete)
 
     items: list[dict] = []
+    batch: list[dict] = []
     for row in rows:
         values = {c: row.get(c) for c in cols}
         old = current.get(row["id"])
@@ -138,9 +139,13 @@ def apply_upserts(
                 action = "updated"
             else:
                 action = None
-        cur.execute(query, values)
+        batch.append(values)
         if action:
             items.append({"record_id": row["id"], "action": action, "detail": detail})
+    # Um envio só: o executemany do psycopg 3 usa pipeline, sem esperar a
+    # resposta de cada linha (o portal fica longe; linha a linha custava ~0,3 s).
+    if batch:
+        cur.executemany(query, batch)
     return items
 
 

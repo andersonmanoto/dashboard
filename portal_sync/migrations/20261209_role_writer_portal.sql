@@ -50,6 +50,10 @@ grant usage, select on sequence
 to portal_sync_writer;
 grant select on portal.sync_cycles, portal.sync_log to portal_sync_writer;
 
+-- Os CHECKs de affiliates, product_access e asset_access chamam esta função;
+-- sem EXECUTE o INSERT falha com 42501 (permission denied for function).
+grant execute on function portal.emails_are_valid(text[]) to portal_sync_writer;
+
 -- Afiliados: hoje só leitura (preenche affiliate_id no acesso por e-mail).
 -- Quando o módulo de afiliados for ligado (AFFILIATE_SOURCE_DATABASE_URL),
 -- trocar por: grant select, insert, update on portal.affiliates, portal.affiliations

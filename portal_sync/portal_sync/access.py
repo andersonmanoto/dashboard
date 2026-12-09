@@ -60,12 +60,13 @@ def sync_access(
         "UPDATE {t} SET affiliate_id = %s WHERE {p} = %s AND email = %s"
     ).format(t=t, p=parent)
 
-    for parent_id, email in to_delete:
-        cur.execute(delete_q, (parent_id, email))
-    for (parent_id, email), aff in to_insert:
-        cur.execute(insert_q, (parent_id, email, aff))
-    for (parent_id, email), aff in to_update:
-        cur.execute(update_q, (aff, parent_id, email))
+    # Em lote (pipeline): uma ida e volta por tipo de operação, não por linha.
+    if to_delete:
+        cur.executemany(delete_q, to_delete)
+    if to_insert:
+        cur.executemany(insert_q, [(p, e, aff) for (p, e), aff in to_insert])
+    if to_update:
+        cur.executemany(update_q, [(aff, p, e) for (p, e), aff in to_update])
 
     def item(parent_id, email, action, **detail):
         return {
