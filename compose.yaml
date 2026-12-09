@@ -3,7 +3,7 @@ services:
     build: .
     image: localhost/dashhook/api:2.3.0
     container_name: dashhook-api
-    restart: unless-stopped
+    restart: always
     network_mode: host
 
     env_file:
@@ -28,7 +28,7 @@ services:
     build: .
     image: localhost/dashhook/worker:2.3.0
     container_name: dashhook-worker
-    restart: unless-stopped
+    restart: always
     network_mode: host
 
     env_file:
@@ -49,7 +49,7 @@ services:
     build: .
     image: localhost/dashhook/api:2.3.0
     container_name: dashhook-report-worker
-    restart: unless-stopped
+    restart: always
     network_mode: host
 
     env_file:
@@ -73,7 +73,7 @@ services:
     build: ./portal_sync
     image: localhost/dashhook/portal-sync:1.0.0
     container_name: dashhook-portal-sync
-    restart: unless-stopped
+    restart: always
     network_mode: host
 
     env_file:
@@ -84,7 +84,7 @@ services:
   redis:
     image: docker.io/library/redis:7-alpine
     container_name: dashhook-redis
-    restart: unless-stopped
+    restart: always
 
     # Só na loopback: api/workers rodam com network_mode: host e acessam via
     # 127.0.0.1. Publicar em 0.0.0.0 sem senha deixa o Redis aberto pra
