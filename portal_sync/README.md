@@ -20,6 +20,16 @@ cd portal_sync && python -m portal_sync --once
 sessão (5432): o `pg_advisory_lock` (tomado na conexão de log) não funciona no
 pooler em modo transação.
 
+## Alerta de sync parado
+
+Uma thread do worker (`portal_sync/watchdog.py`) posta no Slack
+(`SLACK_ALERT_CHANNEL`, padrão `#monitor-sites`) quando passa
+`SYNC_ALERT_AFTER_MINUTES` (15) sem ciclo ok (todas as entidades ok). É um
+alerta por queda, com aviso quando volta. Também avisa quando um ciclo trava no
+meio. Precisa de `SLACK_BOT_TOKEN` no `.env.portal-sync` (o mesmo bot do
+`.env` da API); sem ele o alerta sai só no log. Não cobre o container parado
+de vez nem um crash na subida.
+
 ## Log de sincronização
 
 Fica no **affiliateDash**, schema `portal_sync` (fora da API, sem acesso de

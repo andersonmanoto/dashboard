@@ -16,6 +16,7 @@ from .affiliates_source import build_affiliate_source
 from .config import load_settings
 from .cycle import run_cycle
 from .db import error_text
+from .watchdog import Watchdog
 
 log = logging.getLogger("portal_sync")
 
@@ -40,6 +41,15 @@ def main(argv: list[str]) -> int:
     signal.signal(signal.SIGINT, handle_signal)
 
     once = "--once" in argv
+    watchdog = Watchdog(
+        settings.slack_bot_token,
+        settings.slack_alert_channel,
+        settings.alert_after_minutes * 60,
+    )
+    if not once:
+        watchdog.start(stop)
+        if not settings.slack_bot_token:
+            log.warning("SLACK_BOT_TOKEN vazio: alerta de sync parado só no log")
     log.info(
         "portal_sync iniciado (intervalo=%ss%s)",
         settings.interval_seconds,
@@ -49,11 +59,12 @@ def main(argv: list[str]) -> int:
     while not stop.is_set():
         started = time.monotonic()
         try:
-            run_cycle(
+            if run_cycle(
                 settings.affiliate_dash_url,
                 settings.portal_url,
                 settings.log_retention_days,
-            )
+            ):
+                watchdog.cycle_ok()
         except Exception as exc:  # noqa: BLE001 - conexão caiu etc.; tenta no próximo
             log.error("ciclo falhou: %s", error_text(exc))
         if once:

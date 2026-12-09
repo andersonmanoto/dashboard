@@ -15,6 +15,11 @@ class Settings:
     portal_url: str
     # Vazio = módulo de afiliados desligado (ver affiliates_source.py).
     affiliate_source_url: str | None
+    # Alerta no Slack sem ciclo ok por alert_after_minutes (watchdog.py).
+    # Token vazio = alerta só no log.
+    slack_bot_token: str | None
+    slack_alert_channel: str
+    alert_after_minutes: int
 
 
 def load_settings() -> Settings:
@@ -32,6 +37,10 @@ def load_settings() -> Settings:
     if retention < 1:
         raise RuntimeError("SYNC_LOG_RETENTION_DAYS precisa ser >= 1")
 
+    alert_after = int(os.environ.get("SYNC_ALERT_AFTER_MINUTES", "15") or "15")
+    if alert_after * 60 <= interval:
+        raise RuntimeError("SYNC_ALERT_AFTER_MINUTES precisa ser maior que o intervalo")
+
     return Settings(
         interval_seconds=interval,
         log_retention_days=retention,
@@ -39,4 +48,8 @@ def load_settings() -> Settings:
         portal_url=required("PORTAL_DATABASE_URL"),
         affiliate_source_url=os.environ.get("AFFILIATE_SOURCE_DATABASE_URL", "").strip()
         or None,
+        slack_bot_token=os.environ.get("SLACK_BOT_TOKEN", "").strip() or None,
+        slack_alert_channel=os.environ.get("SLACK_ALERT_CHANNEL", "").strip()
+        or "#monitor-sites",
+        alert_after_minutes=alert_after,
     )

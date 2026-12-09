@@ -25,7 +25,8 @@ def _load_resolver(cur: psycopg.Cursor) -> rules.AffiliateResolver:
 
 
 def run_cycle(source_url: str, portal_url: str, retention_days: int) -> bool:
-    """Roda um ciclo. False se outro ciclo segurava o lock."""
+    """Roda um ciclo. True só se todas as entidades terminaram ok; False se
+    alguma deu erro ou se outro ciclo segurava o lock (o watchdog usa isso)."""
     with db.connect_log(source_url) as control:
         got = control.execute(
             "SELECT pg_try_advisory_lock(%s) AS ok", (ADVISORY_LOCK_KEY,)
@@ -37,7 +38,7 @@ def run_cycle(source_url: str, portal_url: str, retention_days: int) -> bool:
         try:
             runs.close_orphans()
             try:
-                _run_entities(runs, source_url, portal_url)
+                failed = _run_entities(runs, source_url, portal_url)
             except Exception as exc:
                 # Ex.: origem fora do ar. Fica no log de sync para consulta.
                 runs.record_cycle_error(db.error_text(exc))
@@ -49,7 +50,7 @@ def run_cycle(source_url: str, portal_url: str, retention_days: int) -> bool:
                     log.warning("limpeza do log de sync falhou: %s", db.error_text(exc))
         finally:
             control.execute("SELECT pg_advisory_unlock(%s)", (ADVISORY_LOCK_KEY,))
-    return True
+    return not failed
 
 
 def _summary(items: list[dict]) -> str:
@@ -57,7 +58,8 @@ def _summary(items: list[dict]) -> str:
     return ", ".join(f"{a}={n}" for a, n in sorted(counts.items()))
 
 
-def _run_entities(runs: RunRecorder, source_url: str, portal_url: str) -> None:
+def _run_entities(runs: RunRecorder, source_url: str, portal_url: str) -> set[str]:
+    """Roda as entidades; devolve as que deram erro."""
     started = time.monotonic()
     failed: set[str] = set()
 
@@ -127,3 +129,4 @@ def _run_entities(runs: RunRecorder, source_url: str, portal_url: str) -> None:
         time.monotonic() - started,
         len(failed),
     )
+    return failed
