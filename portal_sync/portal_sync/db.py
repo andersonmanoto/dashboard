@@ -7,6 +7,9 @@ from typing import Any, Iterable, Sequence
 import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from .rules import mask_email
 
 SCHEMA = "portal"
 
@@ -92,7 +95,19 @@ def _short(value: Any) -> Any:
     return text if len(text) <= 200 else f"({len(text)} caracteres)"
 
 
-def _diff(old: Any, new: Any) -> dict:
+def _plain(value: Any) -> Any:
+    """Jsonb(...) vira o valor de dentro, para comparar com o que veio do banco."""
+    return value.obj if isinstance(value, Jsonb) else value
+
+
+def _diff(column: str, old: Any, new: Any) -> dict:
+    new = _plain(new)
+    if column == "emails":
+        # Log não guarda e-mail por extenso (mesma regra do acesso).
+        def masked(v: Any) -> Any:
+            return [mask_email(e) for e in v] if isinstance(v, list) else v
+
+        old, new = masked(old), masked(new)
     return {"de": _short(old), "para": _short(new)}
 
 
@@ -150,11 +165,13 @@ def apply_upserts(
                     }
                 )
                 continue
-            changed = [c for c in columns if c != "id" and old.get(c) != values.get(c)]
+            changed = [
+                c for c in columns if c != "id" and old.get(c) != _plain(values.get(c))
+            ]
             revived = soft_delete and old.get("deleted_at") is not None
             if not changed and not revived and old_ts == new_ts:
                 continue
-            detail = {"changes": {c: _diff(old.get(c), values.get(c)) for c in changed}}
+            detail = {"changes": {c: _diff(c, old.get(c), values.get(c)) for c in changed}}
             if revived:
                 action = "restored"
             elif changed:

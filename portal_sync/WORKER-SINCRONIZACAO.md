@@ -73,7 +73,7 @@ Linha que deixou de ser elegível ganha `deleted_at`. Não apagar a linha: um de
 
 `id`, `niche_id`, `name`, `type`, `mockup`, `label`, `allow_catalog`, `top_offer_catalog`, `exclusive`.
 
-A origem passa a ter `exclusive` (boolean) e `emails` (json, array de e-mails). O json não é copiado para `portal.products`. Cada endereço vai para `portal.product_access`.
+A origem passa a ter `exclusive` (boolean) e `emails` (json, array de e-mails). Cada endereço vai para `portal.product_access`. Desde 10/12 a lista também vai para `portal.products.emails` (jsonb, pedido do Douglas): a mesma lista limpa do acesso (minúsculas, sem repetição, sem item vazio ou sem `@`) quando `exclusive` é true, `null` quando é false, como exige o check `products_exclusive_emails_check`. Produto exclusivo sem nenhum e-mail válido não é gravado (fica como estava no portal, com o acesso intacto) e entra no log como `skipped`, `exclusive_without_valid_emails`. No log de alterações os e-mails aparecem mascarados.
 
 `active` é recalculado em todo ciclo, no insert e no update:
 

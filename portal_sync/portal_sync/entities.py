@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Sequence
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from . import rules
 from .access import sync_access
@@ -122,6 +123,7 @@ def _simple(
     eligible: Callable[[dict], bool] | None = None,
     transform: Callable[[dict], dict] | None = None,
     fk: Sequence[tuple[str, str]] = (),
+    reject: Callable[[dict], str | None] | None = None,
 ) -> tuple[Stats, list[dict], set]:
     """Lê, filtra, checa FK, faz upsert e soft delete do que saiu."""
     stats = Stats()
@@ -137,6 +139,20 @@ def _simple(
 
     checks = [(col, existing_ids(cur, parent)) for col, parent in fk]
     rows, failed = _split_by_fk(rows, checks, stats, target)
+    if reject:
+        # Linha que quebraria um CHECK do destino: como a FK ausente, não é
+        # gravada nem apagada (fica como estava) e não derruba a entidade.
+        kept = []
+        for row in rows:
+            reason = reject(row)
+            if reason:
+                failed.add(row["id"])
+                stats.add(row["id"], "skipped", reason=reason)
+                stats.notes.append(f"{target} {row['id']} não gravado: {reason}")
+                log.warning("%s %s não gravado: %s", target, row["id"], reason)
+            else:
+                kept.append(row)
+        rows = kept
 
     _record_writes(stats, apply_upserts(cur, target, columns, rows))
     removed = soft_delete_missing(cur, target, {r["id"] for r in rows} | failed)
@@ -185,7 +201,20 @@ def _product_transform(row: dict) -> dict:
     row = dict(row)
     row["active"] = rules.product_active(row["allow_catalog"], row["exclusive"])
     row["destination"] = rules.product_destination(row["exclusive"])
+    # portal.products.emails (jsonb, desde 10/12): a mesma lista limpa que vai
+    # para product_access se exclusive; null se não (CHECK
+    # products_exclusive_emails_check). O valor cru fica para o acesso.
+    row["emails_raw"] = row["emails"]
+    emails, _ = rules.parse_email_list(row["emails"]) if row["exclusive"] else ([], 0)
+    row["emails"] = Jsonb(emails) if emails else None
     return row
+
+
+def _product_reject(row: dict) -> str | None:
+    # O CHECK exige pelo menos 1 e-mail válido em produto exclusivo.
+    if row["exclusive"] and row["emails"] is None:
+        return "exclusive_without_valid_emails"
+    return None
 
 
 def sync_products(ctx: Context, cur: psycopg.Cursor) -> Stats:
@@ -208,9 +237,11 @@ def sync_products(ctx: Context, cur: psycopg.Cursor) -> Stats:
             "exclusive",
             "active",
             "destination",
+            "emails",
         ],
         transform=_product_transform,
         fk=[("niche_id", "niches")],
+        reject=_product_reject,
     )
 
     desired: dict = {}
@@ -218,7 +249,7 @@ def sync_products(ctx: Context, cur: psycopg.Cursor) -> Stats:
     for row in rows:
         if not row["exclusive"]:
             continue
-        emails, bad = rules.parse_email_list(row.get("emails"))
+        emails, bad = rules.parse_email_list(row.get("emails_raw"))
         ignored += bad
         _record_bad_emails(stats, row["id"], bad, "products.emails")
         if emails:
