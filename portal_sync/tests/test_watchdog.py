@@ -74,3 +74,41 @@ def test_sem_token_nao_envia():
     clock.now += 16 * 60
     wd.check()
     assert sent == []
+
+
+def test_restart_no_meio_da_queda_avisa_quando_volta():
+    wd, clock, sent = make()
+    wd.resume(clock.now - 60 * 60)  # último ok 1 h antes da subida
+    clock.now += 20 * 60
+    wd.check()
+    assert sent == []  # a instância anterior já alertou
+    wd.cycle_ok()
+    assert len(sent) == 1 and "voltou" in sent[0][1]
+    assert "estava sem ciclo ok desde" in sent[0][1]
+
+
+def test_restart_sem_queda_conta_do_ultimo_ok():
+    wd, clock, sent = make()
+    wd.resume(clock.now - 5 * 60)
+    wd.cycle_ok()
+    assert sent == []
+    clock.now += 16 * 60
+    wd.check()
+    assert len(sent) == 1 and "último ciclo ok" in sent[0][1]
+
+
+def test_restart_sem_log_conta_da_subida():
+    wd, clock, sent = make()
+    wd.resume(None)
+    clock.now += 15 * 60
+    wd.check()
+    assert "nenhum ciclo ok desde a subida" in sent[0][1]
+
+
+def test_voltou_diz_desde_quando():
+    wd, clock, sent = make()
+    wd.cycle_ok()
+    clock.now += 16 * 60
+    wd.check()
+    wd.cycle_ok()
+    assert "estava sem ciclo ok desde" in sent[1][1]

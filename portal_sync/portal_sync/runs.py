@@ -101,3 +101,21 @@ class RunRecorder:
             "WHERE started_at < now() - make_interval(days => %s)",
             (retention_days,),
         )
+
+
+def last_ok_cycle_at(conn: psycopg.Connection, source: str = SOURCE_AFFILIATE_DASH):
+    """Epoch do fim do último ciclo com todas as entidades ok (None se não há).
+
+    Mesmo critério do watchdog: ciclo ok = nenhuma entidade com erro.
+    """
+    row = conn.execute(
+        "SELECT extract(epoch FROM max(finished_at))::float8 AS ts FROM ("
+        "  SELECT cycle_id, max(finished_at) AS finished_at"
+        "  FROM portal_sync.sync_runs"
+        "  WHERE source = %s AND started_at > now() - interval '7 days'"
+        "  GROUP BY cycle_id"
+        "  HAVING bool_and(status = 'ok')"
+        ") c",
+        (source,),
+    ).fetchone()
+    return row["ts"] if row else None

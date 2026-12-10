@@ -4,6 +4,10 @@ Roda numa thread própria: avisa mesmo com um ciclo travado no meio (conexão
 pendurada), não só quando os ciclos falham. Um alerta por queda e um aviso
 quando volta. Não cobre o container parado de vez (restart: always no
 compose) nem quebra antes do worker subir (config inválida).
+
+O estado fica na memória do processo; ao subir, resume() parte do último
+ciclo ok gravado no log. Assim um restart no meio de uma queda (deploy, por
+exemplo) não perde o aviso de volta.
 """
 
 from __future__ import annotations
@@ -64,17 +68,43 @@ class Watchdog:
         self._last_ok = clock()
         self._ever_ok = False
         self._alerted = False
+        # Último ciclo ok antes da queda alertada (para o aviso de volta).
+        self._down_since: float | None = None
+
+    def resume(self, last_ok: float | None) -> None:
+        """Retoma do último ciclo ok do log (epoch), chamado antes de start().
+
+        Se já passou do limite, considera que a instância anterior alertou:
+        não alerta de novo e o primeiro ciclo ok manda o aviso de volta. Se
+        ela tiver caído antes de alertar, sai um "voltou" sem alerta antes;
+        a mensagem diz desde quando estava parado.
+        """
+        if last_ok is None:
+            return
+        with self._lock:
+            self._last_ok = last_ok
+            self._ever_ok = True
+            if self.clock() - last_ok >= self.stale_after:
+                self._alerted = True
+                self._down_since = last_ok
 
     def cycle_ok(self) -> None:
         with self._lock:
             self._last_ok = self.clock()
             self._ever_ok = True
             recovered = self._alerted
+            down_since = self._down_since
             self._alerted = False
+            self._down_since = None
         if recovered:
+            since = (
+                f" (estava sem ciclo ok desde {_fmt_utc(down_since)})"
+                if down_since is not None
+                else ""
+            )
             self._notify(
                 ":white_check_mark: *portal_sync* voltou: ciclo de sincronização "
-                "affiliateDash → portal concluído ok."
+                f"affiliateDash → portal concluído ok{since}."
             )
 
     def check(self) -> None:
@@ -83,6 +113,7 @@ class Watchdog:
             if self._alerted or stale < self.stale_after:
                 return
             self._alerted = True
+            self._down_since = self._last_ok if self._ever_ok else None
             since = (
                 f"último ciclo ok em {_fmt_utc(self._last_ok)}"
                 if self._ever_ok

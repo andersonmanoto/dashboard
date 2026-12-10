@@ -15,7 +15,8 @@ import time
 from .affiliates_source import build_affiliate_source
 from .config import load_settings
 from .cycle import run_cycle
-from .db import error_text
+from .db import connect_log, error_text
+from .runs import last_ok_cycle_at
 from .watchdog import Watchdog
 
 log = logging.getLogger("portal_sync")
@@ -47,6 +48,11 @@ def main(argv: list[str]) -> int:
         settings.alert_after_minutes * 60,
     )
     if not once:
+        try:
+            with connect_log(settings.affiliate_dash_url) as conn:
+                watchdog.resume(last_ok_cycle_at(conn))
+        except Exception as exc:  # noqa: BLE001 - sem log, conta da subida
+            log.warning("watchdog: último ciclo ok não lido: %s", error_text(exc))
         watchdog.start(stop)
         if not settings.slack_bot_token:
             log.warning("SLACK_BOT_TOKEN vazio: alerta de sync parado só no log")
