@@ -952,7 +952,7 @@ class DatabaseRepository:
         try:
             response = (
                 self.client.table("helpgrid_lead_queue")
-                .select("id, url, email, payload, attempts")
+                .select("id, lead_type, url, email, payload, attempts")
                 .eq("status", "pending")
                 .order("created_at")
                 .limit(limit)

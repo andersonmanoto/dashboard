@@ -46,7 +46,8 @@ def get_event_processor(
         lead_router=getattr(request.app.state, "lead_router", None),
         sales_bound_networks=settings.sales_bound_enqueue_networks,
         abandon_webhook_enabled=True,
-        helpgrid_enabled=True,
+        helpgrid_abandon_url=settings.helpgrid_abandon_url,
+        helpgrid_sale_url=settings.helpgrid_sale_queue_url,
     )
 
 

@@ -175,6 +175,22 @@ class Settings(BaseSettings):
     sales_bound_max_per_tick: int = 5
     sales_bound_send_interval_seconds: float = 2.0
 
+    # HelpGrid (só JVZoo): 2 URLs únicas pra todos os produtos -- a HelpGrid
+    # acha o produto pelo próprio payload (mudou em 10/12; antes era 1 URL por
+    # produto na helpgrid_accounts). Abandono = JSON cru da JVZoo, sem secret.
+    # Venda = JVZIPN cru em form, com o cverify refeito com a secret key da
+    # HelpGrid (sem ela: 403 "Verification failed"). Vazio = canal desligado.
+    helpgrid_abandon_url: str = ""
+    helpgrid_sale_url: str = ""
+    helpgrid_secret_key: str = ""
+
+    @property
+    def helpgrid_sale_queue_url(self) -> str:
+        """URL de venda só quando dá pra assinar (sem secret, não enfileira)."""
+        if self.helpgrid_secret_key.strip():
+            return self.helpgrid_sale_url.strip()
+        return ""
+
     @property
     def sales_bound_url_by_network(self) -> dict[str, str]:
         """URL da SalesBound por rede (NetworkType.value), só as configuradas."""

@@ -15,6 +15,7 @@ from app.config import get_settings
 from app.models.enums import PAGAMERICAN_ABANDON_EVENT, NetworkType
 from app.repositories.database import DatabaseRepository
 from app.services.event_processor import EventProcessor
+from app.services.jvzoo_ipn import cverify as jvzoo_cverify
 from app.services.lead_routing import (
     CHANNEL_SALESBOUND,
     LEAD_ABANDON,
@@ -207,7 +208,8 @@ async def startup(ctx):
         lead_router=lead_router,
         sales_bound_networks=settings.sales_bound_enqueue_networks,
         abandon_webhook_enabled=True,
-        helpgrid_enabled=True,
+        helpgrid_abandon_url=settings.helpgrid_abandon_url,
+        helpgrid_sale_url=settings.helpgrid_sale_queue_url,
     )
 
     logger.info("Worker pronto e conectado ao Redis.")
@@ -389,14 +391,32 @@ def helpgrid_delivered(status_code: int, text: str) -> bool:
         return False
 
 
+def helpgrid_sale_form(payload: dict, secret_key: str) -> dict:
+    """
+    Venda pra HelpGrid: o JVZIPN cru em form (como a JVZoo manda), com o
+    cverify refeito com a secret key da HelpGrid. Testado em 10/12: assinado
+    assim volta {"message":"OK"}; sem assinatura certa, 403 "Verification
+    failed". Valor não-texto vai como JSON (ex.: transactionPayouts).
+    """
+    form = {
+        key: json.dumps(value) if isinstance(value, (dict, list)) else ("" if value is None else str(value))
+        for key, value in payload.items()
+        if key != "cverify"
+    }
+    form["cverify"] = jvzoo_cverify(form, secret_key)
+    return form
+
+
 @single_run("helpgrid_leads", ttl=120)
 async def cron_send_helpgrid_leads(ctx):
     """
-    Lê a helpgrid_lead_queue (carrinho abandonado da JVZoo, payload cru) e faz
-    o POST JSON na URL do produto gravada na linha. Só {"message":"OK"} conta
-    como enviado; o resto volta pra fila até 5 tentativas.
+    Lê a helpgrid_lead_queue (só JVZoo) e faz o POST na URL gravada na linha:
+    abandono = JSON cru da JVZoo; venda (neworder) = JVZIPN em form, assinado
+    com a secret da HelpGrid. Só {"message":"OK"} conta como enviado; o resto
+    volta pra fila até 5 tentativas.
     """
     db_repo: DatabaseRepository = ctx["db_repo"]
+    secret_key = get_settings().helpgrid_secret_key.strip()
     pending = await asyncio.to_thread(db_repo.fetch_pending_helpgrid_leads, limit=100)
     if not pending:
         return
@@ -406,7 +426,21 @@ async def cron_send_helpgrid_leads(ctx):
             queue_id = row["id"]
             attempts = row.get("attempts", 0)
             try:
-                response = await client.post(row["url"], json=row.get("payload") or {})
+                payload = row.get("payload") or {}
+                if row.get("lead_type") == "neworder":
+                    if not secret_key:
+                        await asyncio.to_thread(
+                            db_repo.mark_helpgrid_lead_failed,
+                            queue_id,
+                            attempts,
+                            "HELPGRID_SECRET_KEY não configurada",
+                        )
+                        continue
+                    response = await client.post(
+                        row["url"], data=helpgrid_sale_form(payload, secret_key)
+                    )
+                else:
+                    response = await client.post(row["url"], json=payload)
                 if helpgrid_delivered(response.status_code, response.text):
                     await asyncio.to_thread(db_repo.mark_helpgrid_lead_sent, queue_id)
                     logger.info(
