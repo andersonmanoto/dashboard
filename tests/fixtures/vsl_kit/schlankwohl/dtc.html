@@ -1,0 +1,891 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    <meta http-equiv="content-type" content="text/html;charset=UTF-8">
+
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SchlankWohl®</title>
+    <meta name="description" content="Tägliche Stoffwechsel-Balance — Heißhunger zügeln. Wohlfühlgewicht unterstützen.">
+
+    <script src="https://www.digistore24-scripts.com/service/digistore.js"></script>
+<script type="text/javascript">
+digistorePromocode( { "product_id": 784394, "adjust_all_urls": true, "adjust_domain": true } );
+</script>
+
+    <style type="text/css">
+        /* =====================================================================
+   PRICING CARDS — CSS ÚNICO E AUTOSSUFICIENTE
+   Substitui: bootstrap_min-card.css + style-card.css + <style> antigo
+   Tudo fica isolado dentro de .pricing-cards-block, então não vaza
+   para o resto da página (era essa a causa da quebra em outras páginas:
+   as regras antigas de "span{}", "p{}", "h3{}" no @media eram globais).
+   ===================================================================== */
+
+        .pricing-cards-block {
+            --pc-orange-1: #d58d35;
+            --pc-orange-2: #a36c28;
+            --pc-teal: #9b490b;
+            --pc-yellow: #ffc107;
+            --pc-heading: #9b490b;
+            font-family: 'Poppins', 'Inter', 'Barlow', sans-serif;
+        }
+
+        .pricing-cards-block,
+        .pricing-cards-block *,
+        .pricing-cards-block *::before,
+        .pricing-cards-block *::after {
+            box-sizing: border-box;
+        }
+
+        /* =====================================================================
+   GRID (substitui container/row/col do Bootstrap)
+   ===================================================================== */
+        .pricing-cards-block .container {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            max-width: 90%;
+        }
+
+        .pricing-cards-block .row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+        }
+
+        .pricing-cards-block .col-12 {
+            width: 100%;
+        }
+
+        .pricing-cards-block .mb-4 {
+            margin-bottom: 1.5rem;
+        }
+
+        .pricing-cards-block .order-1 {
+            order: 1;
+        }
+
+        .pricing-cards-block .order-2 {
+            order: 2;
+        }
+
+        .pricing-cards-block .order-3 {
+            order: 3;
+        }
+
+        .pricing-cards-block .order-4 {
+            order: 4;
+        }
+
+        @media (min-width: 768px) {
+            .pricing-cards-block .col-md-4 {
+                flex: 0 0 auto;
+                width: 33.3333%;
+            }
+
+            .pricing-cards-block .mb-md-0 {
+                margin-bottom: 0;
+            }
+
+            .pricing-cards-block .order-md-1 {
+                order: 1;
+            }
+
+            .pricing-cards-block .order-md-2 {
+                order: 2;
+            }
+
+            .pricing-cards-block .order-md-3 {
+                order: 3;
+            }
+        }
+
+        /* =====================================================================
+   UTILITÁRIOS (substituem classes utilitárias do Bootstrap)
+   ===================================================================== */
+        .pricing-cards-block .text-center {
+            text-align: center;
+        }
+
+        .pricing-cards-block .text-start {
+            text-align: left;
+        }
+
+        .pricing-cards-block .fw-bold {
+            font-weight: 700;
+        }
+
+        .pricing-cards-block .small {
+            font-size: 0.875em;
+        }
+
+        .pricing-cards-block .d-flex {
+            display: flex;
+        }
+
+        .pricing-cards-block .d-block {
+            display: block;
+        }
+
+        .pricing-cards-block .justify-content-center {
+            justify-content: center;
+        }
+
+        .pricing-cards-block .align-items-center {
+            align-items: center;
+        }
+
+        .pricing-cards-block .mx-auto {
+            margin-left: auto;
+            margin-right: auto;
+        }
+
+        .pricing-cards-block .me-2 {
+            margin-right: .5rem;
+        }
+
+        .pricing-cards-block .ms-2 {
+            margin-left: .5rem;
+        }
+
+        .pricing-cards-block .pb-2 {
+            padding-bottom: .5rem;
+        }
+
+        .pricing-cards-block .mb-0 {
+            margin-bottom: 0;
+        }
+
+        .pricing-cards-block .mb-1 {
+            margin-bottom: .25rem;
+        }
+
+        .pricing-cards-block .mb-2 {
+            margin-bottom: .5rem;
+        }
+
+        .pricing-cards-block .mb-3 {
+            margin-bottom: 1rem;
+        }
+
+        .pricing-cards-block .py-5 {
+            padding-top: 3rem;
+            padding-bottom: 3rem;
+        }
+
+        .pricing-cards-block .p-4 {
+            padding: 1.5rem;
+        }
+
+        .pricing-cards-block .p-4-2 {
+            padding: 1rem;
+        }
+
+        .pricing-cards-block .col-7 {
+            width: 58.3333%;
+        }
+
+        .pricing-cards-block .img-fluid {
+            max-width: 100%;
+            height: auto;
+            display: inline-block;
+        }
+
+        .pricing-cards-block .text-decoration-line-through {
+            text-decoration: line-through;
+            opacity: .7;
+        }
+
+        .pricing-cards-block h3,
+        .pricing-cards-block h4 {
+            margin: 0 0 .5rem;
+            line-height: 1.2;
+        }
+
+        .pricing-cards-block .display-2 {
+            font-size: 3.5rem;
+            font-weight: 600;
+            line-height: 1.2;
+        }
+
+        @media (min-width: 576px) {
+            .pricing-cards-block .mt-sm-3 {
+                margin-top: 1rem;
+            }
+        }
+
+        /* =====================================================================
+   BORDAS E BASE DO CARD (substituem style-card.css)
+   ===================================================================== */
+        .pricing-cards-block .theme-border-radius {
+            border-radius: 3.125rem;
+            background: #fff;
+            color: #000;
+        }
+
+        .pricing-cards-block .border-primary-new {
+            border: 2px solid var(--pc-teal);
+        }
+
+        /* =====================================================================
+   VISUAL DOS CARDS (seu bloco custom original, agora isolado)
+   ===================================================================== */
+        .pricing-cards-block .header-bg {
+            background: linear-gradient(135deg, var(--pc-orange-1), var(--pc-orange-2));
+            color: #f0f0f0;
+            width: 100%;
+            padding-top: 15px;
+            padding-bottom: 15px;
+            text-align: center;
+        }
+
+        .pricing-cards-block .pricing-card {
+            transition: transform 0.35s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+            margin-right: 20px;
+            margin-left: 20px;
+        }
+
+        .pricing-cards-block .pricing-card:hover {
+            transform: translateY(-8px);
+            box-shadow: 0 20px 50px #38393933;
+        }
+
+        .pricing-cards-block .pricing-card-btn {
+            display: inline-block;
+            background: var(--pc-yellow);
+            color: #0a0a0a !important;
+            font-family: 'Inter', 'Barlow', sans-serif;
+            font-weight: 800;
+            font-size: 20px;
+            letter-spacing: 1px;
+            padding: 16px 60px;
+            border-radius: 50px;
+            text-decoration: none !important;
+            text-align: center;
+            cursor: pointer;
+            border: none;
+            position: relative;
+            overflow: hidden;
+            transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+                box-shadow 0.25s cubic-bezier(0.4, 0, 0.2, 1),
+                background 0.3s ease;
+        }
+
+        .pricing-cards-block .pricing-card-btn:hover {
+            transform: scale(1.06);
+            box-shadow: 0 8px 28px rgba(186, 168, 10, 0.4);
+            background: #f9c016;
+            color: #0a0a0a !important;
+        }
+
+        .pricing-cards-block .pricing-card-btn:active {
+            transform: scale(0.97);
+            box-shadow: 0 2px 8px rgba(186, 168, 10, 0.4);
+        }
+
+        .pricing-cards-block .pricing-card-btn::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: -100%;
+            width: 60%;
+            height: 100%;
+            background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.25), transparent);
+            transition: left 0.5s ease;
+        }
+
+        .pricing-cards-block .pricing-card-btn:hover::after {
+            left: 120%;
+        }
+
+        .pricing-cards-block .center {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .pricing-cards-block .card-bv {
+            background: radial-gradient(circle, var(--pc-orange-2) 0%, var(--pc-orange-1) 70%);
+            color: #f0f0f0;
+        }
+
+        /* Borda usada nos cards "Try Two" e "Popular" (2px laranja) */
+        .pricing-cards-block .border {
+            border: 2px solid var(--pc-orange-2);
+        }
+
+        .pricing-cards-block .img-2-3 {
+            max-width: 70%;
+        }
+
+        .pricing-cards-block .offer {
+            max-width: 45%;
+        }
+
+        .pricing-cards-block .sat-01 {
+            background: #ffc107a8;
+        }
+
+        /* ---------- Contador + barra de status ---------- */
+        .pricing-cards-block .status {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .pricing-cards-block .countdown-pill {
+            display: block;
+            width: 50%;
+            border: 2px solid var(--pc-orange-2);
+            border-radius: 5px;
+            font-size: 30px;
+            font-weight: 700;
+            text-align: center;
+            padding-top: 3px;
+            padding-bottom: 3px;
+        }
+
+        .pricing-cards-block .status-bar {
+            display: flex;
+            width: 50%;
+            border: 2px solid var(--pc-orange-2);
+            border-radius: 5px;
+            font-size: 20px;
+            font-weight: 700;
+            text-align: center;
+            padding-top: 3px;
+            padding-bottom: 3px;
+            justify-content: space-evenly;
+        }
+
+        .pricing-cards-block .status-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-weight: 600;
+        }
+
+        .pricing-cards-block .status-item strong {
+            color: var(--pc-heading);
+            font-weight: 800;
+        }
+
+        .pricing-cards-block .status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #2cc934;
+            display: inline-block;
+        }
+
+        /* ---------- Alternância desktop / mobile ---------- */
+        .pricing-cards-block .mobile {
+            display: none;
+        }
+
+        .pricing-cards-block #desktop {
+            display: flex;
+        }
+
+        /* GUARANTEE */
+.guarantee-box {
+  background:#fff;
+  border:2px solid #d0e8ff;
+  border-radius:12px;
+  padding:50px 60px;
+  text-align:center;
+  max-width:780px;
+  margin:0 auto;
+  box-shadow:0 6px 40px rgba(21,101,192,0.07);
+
+  display: flex;
+  flex-direction: row;
+}
+
+:root{--blue-light:#d4a017;--blue:#8a6508;--blue-bright:#b8860b;--navy:#111;--gold:#c9a227;--light-blue:#faf5e6;--off-white:#fbf8f0;--gray-mid:#444}
+
+.guarantee-box .shield {display: flex; justify-content: center; align-items: center;}
+.shield>img {max-width: 250px;}
+.guarantee-box h2 { font-family:var(--font-head); font-size:2.5rem; font-weight:900; text-transform:uppercase; color:var(--navy); margin-bottom:16px; }
+.guarantee-box h2 span { color:var(--blue-bright); }
+.guarantee-box p { font-size:1rem; color:var(--gray-mid); line-height:1.85; margin-bottom:16px; }
+
+.guarantee-box{border-color:#c9a227!important}
+
+        @media (max-width: 768px) {
+
+            .guarantee-box {
+  display: flex;
+  flex-direction: column;
+  margin: 16px;
+}
+
+.shield>img {max-width: 150px;}
+
+.guarantee-box h2 { font-family:var(--font-head); font-size: 25px !important; font-weight:700; text-transform:uppercase; color:var(--navy); margin-bottom:16px; }
+
+            .pricing-cards-block #desktop {
+                display: none;
+            }
+
+            .pricing-cards-block .mobile {
+                display: flex;
+            }
+
+            .pricing-cards-block .flex {
+                display: flex;
+                flex-direction: column;
+                gap: 15px;
+                justify-content: center;
+                align-items: center;
+            }
+
+            .pricing-cards-block .img-2-3 {
+                max-width: 100%;
+            }
+
+            .pricing-cards-block h3 {
+                font-size: 16px;
+            }
+
+            .pricing-cards-block .txt-size {
+                font-size: 50px !important;
+            }
+
+            .pricing-cards-block span {
+                font-size: 14px;
+            }
+
+            .pricing-cards-block p {
+                font-size: 12px;
+            }
+
+            .pricing-cards-block .pricing-card {
+                display: flex;
+                align-items: center;
+                justify-content: center;
+            }
+
+            .pricing-cards-block .pricing-card-btn {
+                width: 100%;
+                margin-top: 20px;
+                font-size: 15px;
+                padding: 10px 20px;
+            }
+
+            .pricing-cards-block .offer {
+                max-width: 75%;
+            }
+
+            .pricing-cards-block .countdown-pill {
+                width: 90%;
+                font-size: 16px;
+            }
+
+            .pricing-cards-block .status-bar {
+                display: block;
+                width: 90%;
+                font-size: 16px;
+            }
+
+            .guarantee-box { padding:36px 24px; }
+        }
+    </style>
+    <style>
+        * {
+            font-family: 'Inter', 'Barlow', sans-serif;
+            margin: 0;
+        }
+
+        .header-bg {
+            background: linear-gradient(135deg, #bf7e2f, #683f0e);
+            color: #f0f0f0;
+            width: 100%;
+            padding-top: 15px;
+            padding-bottom: 15px;
+            text-align: center;
+        }
+
+        #footer-bg-1 {
+            display: flex;
+            flex-direction: row;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+        }
+
+        #footer-bg-2 {
+            display: flex;
+            flex-direction: row;
+            justify-content: center;
+            align-items: center;
+            gap: 20px;
+        }
+
+        @media (max-width: 580px) {
+            #footer-bg-1 {
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                align-items: center;
+            }
+
+            #footer-bg-2 {
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                align-items: center;
+                padding: 16px;
+            }
+        }
+    </style>
+
+</head>
+
+<body>
+    <div class="header-bg">
+    <h1 style="font-weight: 600; font-size: 45px;" class="heading-2 mb-5">Zeitlich begrenztes Angebot: <br> Sichern Sie sich das <b
+            style="color:#e8c239;">Bestes Angebot</b> für
+        <b class="fw-bold">SchlankWohl®</b>
+    </h1>
+</div> <br>
+
+<section class="pricing-cards-block" style="color: #101010; display: flex; justify-content: center;">
+    <div class="container">
+
+            <!--NOVOS CARDS-->
+            <div class="row" id="desktop">
+                <div class="col-12 col-md-4 mb-4 mb-md-0 order-3 order-md-1">
+                    <div class="theme-border-radius border border-2 border-gray text-center p-4 pricing-card">
+                        <div class="center">
+                            <h3 class="mb-0 fw-bold">Probierpaket</h3>
+                            <p class="small mb-0">60 Tage, 2 Flaschen</p>
+                            <img src="images/2b.png" alt="2b" class="img-fluid img-2-3">
+                        </div>
+
+                        <div>
+                            <div class="d-flex justify-content-center align-items-center">
+                                <h4 class="display-2 fw-bold txt-size">72 €</h4>
+                                <div class="ms-2 pb-2 small">
+                                    <span class="d-block text-start">Pro</span>
+                                    <span class="d-block text-start">Flasche</span>
+                                </div>
+                            </div>
+                            <p style="color: #11bc27;" class="fw-bold mb-2">SIE SPAREN 184 €</p>
+                            <div class="col-12 text-center mb-4">
+                                <a href="https://www.checkout-ds24.com/product/784394" target="">
+                                    <div class="pricing-card-btn sat-01">JETZT KAUFEN</div>
+                                </a>
+                            </div>
+                            <div class="col-7 mx-auto mb-3">
+                            </div>
+                            <p class="mb-1">GESAMT: <span class="text-decoration-line-through">329 €</span>
+                                <span class="fw-bold">145 €</span>
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12 col-md-4 mb-4 mb-md-0 order-1 order-md-2">
+                    <div class="theme-border-radius border-primary-new text-center p-4 card-bv pricing-card">
+
+                        <div class="center">
+                            <img src="images/offer-3.png" alt="offer" class="img-fluid offer">
+                            <p class="small mb-0">180 Tage, 6 Flaschen</p>
+                            <img src="images/6b.png" alt="6b" class="img-fluid">
+                        </div>
+
+                        <div>
+                            <div class="d-flex justify-content-center align-items-center">
+                                <h4 class="display-2 fw-bold txt-size">45 €</h4>
+                                <div class="ms-2 pb-2 small">
+                                    <span class="d-block text-start">Pro</span>
+                                    <span class="d-block text-start">Flasche</span>
+                                </div>
+                            </div>
+                            <p style="color: #bbffaf;" class="fw-bold mb-2">SIE SPAREN 719 €!</p>
+                            <div class="col-12 text-center mb-4">
+                                <a href="https://www.checkout-ds24.com/product/784396" target="">
+                                    <div class="pricing-card-btn">JETZT KAUFEN</div>
+                                </a>
+                            </div>
+                            <p class="small mb-3">60 Tage Geld-zurück-Garantie</p>
+                            <div class="col-7 mx-auto mb-3">
+                                <picture>
+                                    <img src="images/cards_0326.png" alt="Card" class="img-fluid">
+                                </picture>
+                            </div>
+                            <p class="mb-1">GESAMT: <span class="text-decoration-line-through">989 €</span>
+                                <span class="fw-bold">270 €</span>
+                            </p>
+                            <p class="fw-bold mb-0">*KOSTENLOSER VERSAND IN DEUTSCHLAND</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12 col-md-4 mb-4 order-2 order-md-3">
+                    <div class="theme-border-radius border border-2 border-gray text-center p-4 pricing-card">
+
+                        <div class="center">
+                            <h3 class="mb-0 fw-bold">Beliebteste Wahl</h3>
+                            <p class="small mb-0">90 Tage, 3 Flaschen</p>
+                            <img src="images/3b.png" alt="4b" class="img-fluid img-2-3">
+                        </div>
+
+                        <div>
+                            <div class="d-flex justify-content-center align-items-center">
+                                <h4 class="display-2 fw-bold txt-size">63 €</h4>
+                                <div class="ms-2 pb-2 small">
+                                    <span class="d-block text-start">Pro</span>
+                                    <span class="d-block text-start">Flasche</span>
+                                </div>
+                            </div>
+                            <p style="color: #11bc27;" class="fw-bold mb-2">SIE SPAREN 304 €</p>
+                            <div class="col-12 text-center mb-4">
+                                <a href="https://www.checkout-ds24.com/product/784395" target="">
+                                    <div class="pricing-card-btn sat-01">JETZT KAUFEN</div>
+                                </a>
+                            </div>
+                            <div class="col-7 mx-auto mb-3">
+                            </div>
+                            <p class="mb-1">GESAMT: <span class="text-decoration-line-through">494 €</span>
+                                <span class="fw-bold">190 €</span>
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+            <!--NOVOS CARDS-->
+
+            <!--MOBILE-->
+            <div class="flex mobile">
+                <div class="col-12 col-md-4 mb-4 mb-md-0 order-3 order-md-1">
+                    <div class="theme-border-radius border border-2 border-gray text-center p-4-2 pricing-card">
+                        <div class="center">
+                            <h3 class="mb-0 fw-bold">Probierpaket</h3>
+                            <p class="small mb-0">60 Tage, 2 Flaschen</p>
+                            <img src="images/2b.png" alt="2b" class="img-fluid img-2-3">
+                        </div>
+
+                        <div>
+                            <div class="d-flex justify-content-center align-items-center">
+                                <h4 class="display-2 fw-bold txt-size">72 €</h4>
+                                <div class="ms-2 pb-2 small">
+                                    <span class="d-block text-start">Pro</span>
+                                    <span class="d-block text-start">Flasche</span>
+                                </div>
+                            </div>
+                            <p style="color: #11bc27;" class="fw-bold mb-2">SIE SPAREN 184 €</p>
+                            <div class="col-12 text-center mb-4" style="margin-top: -15px;">
+                                <a href="https://www.checkout-ds24.com/product/784394" target="">
+                                    <div class="pricing-card-btn sat-01">JETZT KAUFEN</div>
+                                </a>
+                            </div>
+                            <div class="col-7 mx-auto mb-3" style="margin-top: -15px;">
+                            </div>
+                            <p class="mb-1">GESAMT: <span class="text-decoration-line-through">329 €</span>
+                                <span class="fw-bold">145 €</span>
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12 col-md-4 mb-4 mb-md-0 order-1 order-md-2">
+                    <div class="theme-border-radius border-primary-new text-center p-4-2 card-bv pricing-card">
+
+                        <div class="center">
+                            <img src="images/offer-3.png" alt="offer" class="img-fluid offer">
+                            <p class="small mb-0">180 Tage</p>
+                            <img src="images/6b.png" alt="6b" class="img-fluid">
+                        </div>
+
+                        <div style="max-width: 50%;">
+                            <div class="d-flex justify-content-center align-items-center">
+                                <h4 class="display-2 fw-bold txt-size">45 €</h4>
+                                <div class="ms-2 pb-2 small">
+                                    <span class="d-block text-start">Pro</span>
+                                    <span class="d-block text-start">Flasche</span>
+                                </div>
+                            </div>
+                            <p style="color: #bbffaf;" class="fw-bold mb-2">SIE SPAREN 719 €!</p>
+                            <div class="col-12 text-center mb-4" style="margin-top: -15px;">
+                                <a href="https://www.checkout-ds24.com/product/784396" target="">
+                                    <div class="pricing-card-btn">JETZT KAUFEN</div>
+                                </a>
+                            </div>
+                            <p class="small mb-3" style="margin-top: -15px;">60 Tage Garantie</p>
+                            <div class="col-7 mx-auto mb-3">
+                                <picture>
+                                    <img src="images/cards_0326.png" alt="Card" class="img-fluid">
+                                </picture>
+                            </div>
+                            <p class="mb-1">GESAMT: <span class="text-decoration-line-through">989 €</span>
+                                <span class="fw-bold">270 €</span>
+                            </p>
+                            <p class="fw-bold mb-0">*KOSTENLOSER VERSAND IN DEUTSCHLAND</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-12 col-md-4 mb-4 order-2 order-md-3">
+                    <div class="theme-border-radius border border-2 border-gray text-center p-4-2 pricing-card">
+
+                        <div>
+                            <h3 class="mb-0 fw-bold">Beliebteste Wahl</h3>
+                            <p class="small mb-0">90 Tage, 3 Flaschen</p>
+                            <img src="images/3b.png" alt="4b" class="img-fluid img-2-3">
+                        </div>
+
+                        <div>
+                            <div class="d-flex justify-content-center align-items-center">
+                                <h4 class="display-2 fw-bold txt-size">63 €</h4>
+                                <div class="ms-2 pb-2 small">
+                                    <span class="d-block text-start">Pro</span>
+                                    <span class="d-block text-start">Flasche</span>
+                                </div>
+                            </div>
+                            <p style="color: #11bc27;" class="fw-bold mb-2">SIE SPAREN 304 €</p>
+                            <div class="col-12 text-center mb-4" style="margin-top: -15px;">
+                                <a href="https://www.checkout-ds24.com/product/784395"
+                                    target="">
+                                    <div class="pricing-card-btn sat-01">JETZT KAUFEN</div>
+                                </a>
+                            </div>
+                            <div class="col-7 mx-auto mb-3" style="margin-top: -15px;">
+                            </div>
+                            <p class="mb-1">GESAMT: <span class="text-decoration-line-through">494 €</span>
+                                <span class="fw-bold">190 €</span>
+                            </p>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+            <!--MOBILE-->
+        </div>
+    </section> <br> <br>
+
+    <!-- GUARANTEE -->
+<section class="sec" style="">
+    <div class="sec-inner" style="text-align:center;">
+        <div class="guarantee-box">
+<div class="shield"><img src="images/60days.png" alt="Garantie"></div> 
+
+<br>
+
+<div>
+    <div class="sec-eyebrow" style="text-align:center;">Risikofreies Versprechen</div>
+
+<h2 style="font-family:var(--font-head);font-size:2.5rem;font-weight:900;text-transform:uppercase;color:var(--navy);margin-bottom:16px;">Unsere 60-Tage-<span style="color:var(--blue-bright)">Geld-zurück-Garantie</span></h2>
+
+<p style="font-size:1.05rem;color:var(--gray-mid);line-height:1.85;max-width:580px;margin:0 auto 20px;">Wir sind überzeugt, dass SchlankWohl® Ihre Gewichts-Routine spürbar unterstützt – deshalb geben wir auf jede Bestellung eine <strong style="color:var(--navy);">60-tägige Geld-zurück-Garantie ohne Wenn und Aber.</strong></p>
+
+<p style="font-size:1rem;color:var(--gray-mid);line-height:1.85;max-width:580px;margin:0 auto;">Sind Sie nicht zufrieden – aus welchem Grund auch immer – schreiben Sie innerhalb von 60 Tagen nach dem Kauf an <strong style="color:var(--blue);"><a href="/cdn-cgi/l/email-protection" class="__cf_email__" data-cfemail="3c4f494c4c534e487c4f5f54505d52574b535450125f5351">[email&#160;protected]</a></strong>. Wir erstatten Ihnen den vollen Betrag. Unkompliziert. <strong style="color:var(--navy);">Das Risiko tragen wir.</strong></p>
+</div>
+
+</div>
+</div>
+</section> <br> <br>
+
+<div class="label">
+        <style>
+          .label {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+          }
+
+          .label>img {
+            max-width: 60%;
+          }
+
+          @media(max-width:770px){
+            .label>img {
+            max-width: 90%;
+          }
+          }
+        </style>
+        <img src="images/label.png" alt="">
+      </div> <br>
+
+    <!--FOOTER-->
+<section style="background-color: #000; padding-top: 50px; padding-bottom: 50px;">
+    <div style="display: flex; flex-direction: column; justify-content: center; align-items: center;">
+
+        <div id="footer-bg-1">
+            <a href="https://dg.schlankwohl.com/info/terms.html"
+                style="font-weight: lighter; text-decoration: none; color: #f8f8f8;">AGB</a>
+            <a href="https://dg.schlankwohl.com/info/privacy.html"
+                style="font-weight: lighter; text-decoration: none; color: #f8f8f8;">DATENSCHUTZ</a>
+            <a href="https://dg.schlankwohl.com/info/contact.html"
+                style="font-weight: lighter; text-decoration: none; color: #f8f8f8;">KONTAKT</a>
+            <a href="https://dg.schlankwohl.com/info/refund.html"
+                style="font-weight: lighter; text-decoration: none; color: #f8f8f8;">RÜCKERSTATTUNG</a>
+            <a href="https://dg.schlankwohl.com/info/disclaimer.html"
+                style="font-weight: lighter; text-decoration: none; color: #f8f8f8;">HAFTUNGSAUSSCHLUSS</a>
+            <a href="https://dg.schlankwohl.com/info/shipping.html"
+                style="font-weight: lighter; text-decoration: none; color: #f8f8f8;">VERSAND</a>
+        </div> <br>
+
+        <div id="footer-bg-2">
+            <p style="font-size: small; color: #f8f8f8; max-width: 1200px;">
+                *Diese Aussagen wurden nicht von der US-amerikanischen Arzneimittelbehörde (FDA) geprüft. Dieses Produkt ist nicht dazu bestimmt, Krankheiten zu diagnostizieren, zu behandeln, zu heilen oder ihnen vorzubeugen. <br> <br>
+                Alle auf dieser Website dargestellten Aussagen und Ergebnisse dienen ausschließlich Informationszwecken. Sie stellen keine individuelle medizinische Beratung dar. Weder diese Website noch das Produkt ersetzen die Beratung durch eine qualifizierte medizinische Fachkraft. Wenn Sie gesundheitliche Beschwerden haben, unter Allergien leiden, schwanger sind oder bei Ihnen chronische Erkrankungen diagnostiziert wurden, wird dringend empfohlen, vor der Einnahme von Tabletten oder Nahrungsergänzungsmitteln umgehend Ihren Arzt zu konsultieren. Die individuellen Ergebnisse können von Person zu Person unterschiedlich ausfallen. Copyright © 2026. Alle Rechte vorbehalten.
+            </p>
+        </div> <br>
+
+        <p style="color: #fff;">Copyright © 2026. Alle Rechte vorbehalten.</p>
+
+    </div>
+
+</section>
+<!--FOOTER-->
+
+
+    <script data-cfasync="false" src="/cdn-cgi/scripts/5c5dd728/cloudflare-static/email-decode.min.js"></script><script>
+        document.addEventListener("DOMContentLoaded", function () {
+            function getAllParams(url) {
+                const urlObj = new URL(url);
+                let paramString = "";
+
+                for (const [key, value] of urlObj.searchParams) {
+                    paramString += `${paramString ? '&' : ''}${key}=${value}`;
+                }
+
+                return paramString;
+            }
+
+            // Countdown timer (15:00) — set to the real offer expiry before production
+            var remaining = 15 * 60;
+            var cd = document.getElementById('countdown');
+            var timer = setInterval(function () {
+                remaining--;
+                if (remaining <= 0) { remaining = 0; clearInterval(timer); }
+                var m = String(Math.floor(remaining / 60)).padStart(2, '0');
+                var s = String(remaining % 60).padStart(2, '0');
+                cd.textContent = m + ':' + s;
+            }, 1000);
+
+            const params = getAllParams(window.location.href);
+
+            if (params) {
+                const links = document.querySelectorAll("a");
+
+                links.forEach(link => {
+                    const separator = link.href.includes("?") ? "&" : "?";
+                    link.href += `${separator}${params}`;
+                });
+            }
+        });
+    </script>
+
+</body>
+
+</html>

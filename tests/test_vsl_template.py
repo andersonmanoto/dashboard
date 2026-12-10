@@ -611,3 +611,46 @@ def test_traducao_de_nicho_dashboard_para_autopages():
     assert autopages_niche_name("Pele") == "Skin Care"
     assert autopages_niche_name("Emagrecimento") == "Emagrecimento"
     assert autopages_niche_name(None) is None
+
+
+# --- DTC em alemão (dg.schlankwohl.com/dtc) -------------------------------
+
+
+def test_parse_dtc_em_alemao():
+    dtc = parse_dtc(_read("schlankwohl", "dtc.html"), "https://dg.schlankwohl.com/dtc/")
+    assert dtc.idioma == "de"
+    assert dtc.nome == "SchlankWohl"
+    assert vars(dtc.potes["2b"]) == {
+        "por_pote": "72 €",
+        "economia": "184 €",
+        "total_de": "329 €",
+        "total_por": "145 €",
+    }
+    assert dtc.potes["6b"].economia == "719 €!"
+
+
+@pytest.mark.parametrize("modo", ["preview", "ap", "aff"])
+def test_kit_em_alemao(modo):
+    dtc = parse_dtc(_read("schlankwohl", "dtc.html"), "https://dg.schlankwohl.com/dtc/")
+    out = render_kit(
+        dtc, modo=modo, vturb_embed="", vturb_speed_script="", pitch_seconds=10
+    )["index.html"].decode()
+    assert '<html lang="de"' in out
+    for trecho in (
+        "Sichern Sie sich das <b class=\"pv-vm-highlight\">beste Angebot</b> für <b>SchlankWohl</b>",
+        "SIE SPAREN 184 €",
+        "GESAMT: <span",
+        "JETZT KAUFEN",
+        "60 Tage, 2 Flaschen",
+        "Alle Rechte vorbehalten.",
+    ):
+        assert trecho in out
+    corpo = out.split("<body", 1)[1]
+    for ingles in ("YOU SAVE", "BUY NOW", "TOTAL:", "Bottle", "FREE SHIPPING", "Rights Reserved"):
+        assert ingles not in corpo
+
+
+def test_parse_dtc_idioma_sem_kit_falha():
+    html = _read("schlankwohl", "dtc.html").replace('<html lang="de">', '<html lang="fr">')
+    with pytest.raises(VslTemplateError, match="'fr'"):
+        parse_dtc(html, "https://dg.schlankwohl.com/dtc/")

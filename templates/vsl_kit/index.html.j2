@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" dir="ltr">
+<html lang="[[ lang ]]" dir="ltr">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
@@ -189,7 +189,7 @@ src="https://www.facebook.com/tr?id={{ estrutura.pixelCode }}&ev=PageView&noscri
 
   <div class="esconder">
     <div class="header-bg">
-      <h1 class="pv-vm-heading">Limited-Time Offer: <br> Get the <b class="pv-vm-highlight">Best Offer</b> on <b>[[ nome ]]</b></h1>
+      <h1 class="pv-vm-heading">[[ t.oferta_antes ]] <b class="pv-vm-highlight">[[ t.oferta_destaque ]]</b> [[ t.oferta_depois ]] <b>[[ nome ]]</b></h1>
     </div>
     <section class="pv-vm-cards">
 <div class="pricing-cards-block">
@@ -197,26 +197,26 @@ src="https://www.facebook.com/tr?id={{ estrutura.pixelCode }}&ev=PageView&noscri
     <div class="col-12 col-md-4 mb-4 mb-md-0 order-3 order-md-1">
       <div class="theme-border-radius border border-2 border-gray text-center p-4 pricing-card">
         <div class="center">
-          <h3 class="mb-0 fw-bold">Try Two</h3>
-          <p class="small mb-0">30 Day Supply, 2 Bottles</p>
-          <img src="images/pots/2b.webp" alt="[[ nome ]] 2 Bottles" class="img-fluid img-2-3" loading="lazy" decoding="async" width="700" height="525">
+          <h3 class="mb-0 fw-bold">[[ t.titulo_2b ]]</h3>
+          <p class="small mb-0">[[ t.dias_2b ]]</p>
+          <img src="images/pots/2b.webp" alt="[[ nome ]] 2 [[ t.potes ]]" class="img-fluid img-2-3" loading="lazy" decoding="async" width="700" height="525">
         </div>
         <div>
           <div class="d-flex justify-content-center align-items-center">
             <h4 class="display-2 fw-bold txt-size">[[ potes["2b"].por_pote ]]</h4>
             <div class="ms-2 pb-2 small">
-              <span class="d-block text-start">Per</span>
-              <span class="d-block text-start">Bottle</span>
+              <span class="d-block text-start">[[ t.por ]]</span>
+              <span class="d-block text-start">[[ t.pote ]]</span>
             </div>
           </div>
-          <p class="fw-bold mb-2 pc-save-green">YOU SAVE [[ potes["2b"].economia ]]</p>
+          <p class="fw-bold mb-2 pc-save-green">[[ t.economia ]] [[ potes["2b"].economia ]]</p>
           <div class="col-12 text-center mb-4">
             <a href="[[ links["2b"] ]]" data-checkout="2b">
-              <div class="pricing-card-btn sat-01">BUY NOW</div>
+              <div class="pricing-card-btn sat-01">[[ t.comprar ]]</div>
             </a>
           </div>
           <div class="col-7 mx-auto mb-3"></div>
-          <p class="mb-1">TOTAL: <span class="text-decoration-line-through">[[ potes["2b"].total_de ]]</span>
+          <p class="mb-1">[[ t.total ]]: <span class="text-decoration-line-through">[[ potes["2b"].total_de ]]</span>
             <span class="fw-bold">[[ potes["2b"].total_por ]]</span>
           </p>
         </div>
@@ -226,92 +226,92 @@ src="https://www.facebook.com/tr?id={{ estrutura.pixelCode }}&ev=PageView&noscri
       <div class="theme-border-radius border-primary-new text-center p-4 card-bv pricing-card">
         <div class="center">
           <img src="images/pots/offer.webp" alt="offer" class="img-fluid offer" loading="lazy" decoding="async" width="500" height="375">
-          <p class="small mb-0">180 Day Supply, 6 Bottles</p>
-          <img src="images/pots/6b.webp" alt="[[ nome ]] 6 Bottles" class="img-fluid" loading="lazy" decoding="async" width="700" height="525">
+          <p class="small mb-0">[[ t.dias_6b ]]</p>
+          <img src="images/pots/6b.webp" alt="[[ nome ]] 6 [[ t.potes ]]" class="img-fluid" loading="lazy" decoding="async" width="700" height="525">
         </div>
         <div>
           <div class="d-flex justify-content-center align-items-center">
             <h4 class="display-2 fw-bold txt-size">[[ potes["6b"].por_pote ]]</h4>
             <div class="ms-2 pb-2 small">
-              <span class="d-block text-start">Per</span>
-              <span class="d-block text-start">Bottle</span>
+              <span class="d-block text-start">[[ t.por ]]</span>
+              <span class="d-block text-start">[[ t.pote ]]</span>
             </div>
           </div>
-          <p class="fw-bold mb-2 pc-save-light">YOU SAVE [[ potes["6b"].economia ]]</p>
+          <p class="fw-bold mb-2 pc-save-light">[[ t.economia ]] [[ potes["6b"].economia ]]</p>
           <div class="col-12 text-center mb-4">
             <a href="[[ links["6b"] ]]" data-checkout="6b">
-              <div class="pricing-card-btn">BUY NOW</div>
+              <div class="pricing-card-btn">[[ t.comprar ]]</div>
             </a>
           </div>
-          <p class="small mb-3">60 Days Money Back Guarantee</p>
+          <p class="small mb-3">[[ t.garantia ]]</p>
           <div class="col-7 mx-auto mb-3">
             <picture>
               <img src="images/pots/cards.webp" alt="Card" class="img-fluid" loading="lazy" decoding="async" width="400" height="70">
             </picture>
           </div>
-          <p class="mb-1">TOTAL: <span class="text-decoration-line-through">[[ potes["6b"].total_de ]]</span>
+          <p class="mb-1">[[ t.total ]]: <span class="text-decoration-line-through">[[ potes["6b"].total_de ]]</span>
             <span class="fw-bold">[[ potes["6b"].total_por ]]</span>
           </p>
-          <p class="fw-bold mb-0">*FREE SHIPPING</p>
+          <p class="fw-bold mb-0">[[ t.frete ]]</p>
         </div>
       </div>
     </div>
     <div class="col-12 col-md-4 mb-4 order-2 order-md-3">
       <div class="theme-border-radius border border-2 border-gray text-center p-4 pricing-card">
         <div class="center">
-          <h3 class="mb-0 fw-bold">Most Popular</h3>
-          <p class="small mb-0">90 Day Supply, 3 Bottles</p>
-          <img src="images/pots/3b.webp" alt="[[ nome ]] 3 Bottles" class="img-fluid img-2-3" loading="lazy" decoding="async" width="700" height="525">
+          <h3 class="mb-0 fw-bold">[[ t.titulo_3b ]]</h3>
+          <p class="small mb-0">[[ t.dias_3b ]]</p>
+          <img src="images/pots/3b.webp" alt="[[ nome ]] 3 [[ t.potes ]]" class="img-fluid img-2-3" loading="lazy" decoding="async" width="700" height="525">
         </div>
         <div>
           <div class="d-flex justify-content-center align-items-center">
             <h4 class="display-2 fw-bold txt-size">[[ potes["3b"].por_pote ]]</h4>
             <div class="ms-2 pb-2 small">
-              <span class="d-block text-start">Per</span>
-              <span class="d-block text-start">Bottle</span>
+              <span class="d-block text-start">[[ t.por ]]</span>
+              <span class="d-block text-start">[[ t.pote ]]</span>
             </div>
           </div>
-          <p class="fw-bold mb-2 pc-save-green">YOU SAVE [[ potes["3b"].economia ]]</p>
+          <p class="fw-bold mb-2 pc-save-green">[[ t.economia ]] [[ potes["3b"].economia ]]</p>
           <div class="col-12 text-center mb-4">
             <a href="[[ links["3b"] ]]" data-checkout="3b">
-              <div class="pricing-card-btn sat-01">BUY NOW</div>
+              <div class="pricing-card-btn sat-01">[[ t.comprar ]]</div>
             </a>
           </div>
           <div class="col-7 mx-auto mb-3"></div>
-          <p class="mb-1">TOTAL: <span class="text-decoration-line-through">[[ potes["3b"].total_de ]]</span>
+          <p class="mb-1">[[ t.total ]]: <span class="text-decoration-line-through">[[ potes["3b"].total_de ]]</span>
             <span class="fw-bold">[[ potes["3b"].total_por ]]</span>
           </p>
         </div>
       </div>
     </div>
     <div class="col-12 text-center mt-sm-3 order-4">
-      <p class="pc-rating">Our customers say <span class="fw-bold me-2">4.98/5</span> <img src="images/pots/stars.webp" alt="Stars" class="img-fluid pc-stars" loading="lazy" decoding="async" width="130" height="27"></p>
+      <p class="pc-rating">[[ t.avaliacao ]] <span class="fw-bold me-2">4.98/5</span> <img src="images/pots/stars.webp" alt="Stars" class="img-fluid pc-stars" loading="lazy" decoding="async" width="130" height="27"></p>
     </div>
   </div>
   <div class="flex mobile">
     <div class="col-12 col-md-4 mb-4 mb-md-0 order-3 order-md-1">
       <div class="theme-border-radius border border-2 border-gray text-center p-4-2 pricing-card">
         <div class="center">
-          <h3 class="mb-0 fw-bold">Try Two</h3>
-          <p class="small mb-0">30 Day Supply, 2 Bottles</p>
-          <img src="images/pots/2b.webp" alt="[[ nome ]] 2 Bottles" class="img-fluid img-2-3" loading="lazy" decoding="async" width="700" height="525">
+          <h3 class="mb-0 fw-bold">[[ t.titulo_2b ]]</h3>
+          <p class="small mb-0">[[ t.dias_2b ]]</p>
+          <img src="images/pots/2b.webp" alt="[[ nome ]] 2 [[ t.potes ]]" class="img-fluid img-2-3" loading="lazy" decoding="async" width="700" height="525">
         </div>
         <div>
           <div class="d-flex justify-content-center align-items-center">
             <h4 class="display-2 fw-bold txt-size">[[ potes["2b"].por_pote ]]</h4>
             <div class="ms-2 pb-2 small">
-              <span class="d-block text-start span">Per</span>
-              <span class="d-block text-start span">Bottle</span>
+              <span class="d-block text-start span">[[ t.por ]]</span>
+              <span class="d-block text-start span">[[ t.pote ]]</span>
             </div>
           </div>
-          <p class="fw-bold mb-2 pc-save-green">YOU SAVE [[ potes["2b"].economia ]]</p>
+          <p class="fw-bold mb-2 pc-save-green">[[ t.economia ]] [[ potes["2b"].economia ]]</p>
           <div class="col-12 text-center mb-4 pc-mt-neg">
             <a href="[[ links["2b"] ]]" data-checkout="2b">
-              <div class="pricing-card-btn sat-01">BUY NOW</div>
+              <div class="pricing-card-btn sat-01">[[ t.comprar ]]</div>
             </a>
           </div>
           <div class="col-7 mx-auto mb-3 pc-mt-neg"></div>
-          <p class="mb-1">TOTAL: <span class="text-decoration-line-through span">[[ potes["2b"].total_de ]]</span>
+          <p class="mb-1">[[ t.total ]]: <span class="text-decoration-line-through span">[[ potes["2b"].total_de ]]</span>
             <span class="fw-bold span">[[ potes["2b"].total_por ]]</span>
           </p>
         </div>
@@ -321,66 +321,66 @@ src="https://www.facebook.com/tr?id={{ estrutura.pixelCode }}&ev=PageView&noscri
       <div class="theme-border-radius border-primary-new text-center p-4-2 card-bv pricing-card">
         <div class="center">
           <img src="images/pots/offer.webp" alt="offer" class="img-fluid offer" loading="lazy" decoding="async" width="500" height="375">
-          <p class="small mb-0">180 Day Supply</p>
-          <img src="images/pots/6b.webp" alt="[[ nome ]] 6 Bottles" class="img-fluid" loading="lazy" decoding="async" width="700" height="525">
+          <p class="small mb-0">[[ t.dias_6b_mobile ]]</p>
+          <img src="images/pots/6b.webp" alt="[[ nome ]] 6 [[ t.potes ]]" class="img-fluid" loading="lazy" decoding="async" width="700" height="525">
         </div>
         <div class="pc-mobile-6b">
           <div class="d-flex justify-content-center align-items-center">
             <h4 class="display-2 fw-bold txt-size">[[ potes["6b"].por_pote ]]</h4>
             <div class="ms-2 pb-2 small">
-              <span class="d-block text-start span">Per</span>
-              <span class="d-block text-start span">Bottle</span>
+              <span class="d-block text-start span">[[ t.por ]]</span>
+              <span class="d-block text-start span">[[ t.pote ]]</span>
             </div>
           </div>
-          <p class="fw-bold mb-2 pc-save-light">YOU SAVE [[ potes["6b"].economia ]]</p>
+          <p class="fw-bold mb-2 pc-save-light">[[ t.economia ]] [[ potes["6b"].economia ]]</p>
           <div class="col-12 text-center mb-4 pc-mt-neg">
             <a href="[[ links["6b"] ]]" data-checkout="6b">
-              <div class="pricing-card-btn">BUY NOW</div>
+              <div class="pricing-card-btn">[[ t.comprar ]]</div>
             </a>
           </div>
-          <p class="small mb-3 pc-mt-neg">60 Days Guarantee</p>
+          <p class="small mb-3 pc-mt-neg">[[ t.garantia_mobile ]]</p>
           <div class="col-7 mx-auto mb-3">
             <picture>
               <img src="images/pots/cards.webp" alt="Card" class="img-fluid" loading="lazy" decoding="async" width="400" height="70">
             </picture>
           </div>
-          <p class="mb-1">TOTAL: <span class="text-decoration-line-through span">[[ potes["6b"].total_de ]]</span>
+          <p class="mb-1">[[ t.total ]]: <span class="text-decoration-line-through span">[[ potes["6b"].total_de ]]</span>
             <span class="fw-bold span">[[ potes["6b"].total_por ]]</span>
           </p>
-          <p class="fw-bold mb-0">*FREE SHIPPING</p>
+          <p class="fw-bold mb-0">[[ t.frete ]]</p>
         </div>
       </div>
     </div>
     <div class="col-12 col-md-4 mb-4 order-2 order-md-3">
       <div class="theme-border-radius border border-2 border-gray text-center p-4-2 pricing-card">
         <div class="center">
-          <h3 class="mb-0 fw-bold">Most Popular</h3>
-          <p class="small mb-0">90 Day Supply, 3 Bottles</p>
-          <img src="images/pots/3b.webp" alt="[[ nome ]] 3 Bottles" class="img-fluid img-2-3" loading="lazy" decoding="async" width="700" height="525">
+          <h3 class="mb-0 fw-bold">[[ t.titulo_3b ]]</h3>
+          <p class="small mb-0">[[ t.dias_3b ]]</p>
+          <img src="images/pots/3b.webp" alt="[[ nome ]] 3 [[ t.potes ]]" class="img-fluid img-2-3" loading="lazy" decoding="async" width="700" height="525">
         </div>
         <div>
           <div class="d-flex justify-content-center align-items-center">
             <h4 class="display-2 fw-bold txt-size">[[ potes["3b"].por_pote ]]</h4>
             <div class="ms-2 pb-2 small">
-              <span class="d-block text-start span">Per</span>
-              <span class="d-block text-start span">Bottle</span>
+              <span class="d-block text-start span">[[ t.por ]]</span>
+              <span class="d-block text-start span">[[ t.pote ]]</span>
             </div>
           </div>
-          <p class="fw-bold mb-2 pc-save-green">YOU SAVE [[ potes["3b"].economia ]]</p>
+          <p class="fw-bold mb-2 pc-save-green">[[ t.economia ]] [[ potes["3b"].economia ]]</p>
           <div class="col-12 text-center mb-4 pc-mt-neg">
             <a href="[[ links["3b"] ]]" data-checkout="3b">
-              <div class="pricing-card-btn sat-01">BUY NOW</div>
+              <div class="pricing-card-btn sat-01">[[ t.comprar ]]</div>
             </a>
           </div>
           <div class="col-7 mx-auto mb-3 pc-mt-neg"></div>
-          <p class="mb-1">TOTAL: <span class="text-decoration-line-through span">[[ potes["3b"].total_de ]]</span>
+          <p class="mb-1">[[ t.total ]]: <span class="text-decoration-line-through span">[[ potes["3b"].total_de ]]</span>
             <span class="fw-bold span">[[ potes["3b"].total_por ]]</span>
           </p>
         </div>
       </div>
     </div>
     <div class="col-12 text-center mt-sm-3 order-4">
-      <p class="pc-rating">Our customers say <span class="fw-bold me-2">4.98/5</span> <img src="images/pots/stars.webp" alt="Stars" class="img-fluid pc-stars" loading="lazy" decoding="async" width="130" height="27"></p>
+      <p class="pc-rating">[[ t.avaliacao ]] <span class="fw-bold me-2">4.98/5</span> <img src="images/pots/stars.webp" alt="Stars" class="img-fluid pc-stars" loading="lazy" decoding="async" width="130" height="27"></p>
     </div>
   </div>
 </div>
@@ -389,14 +389,14 @@ src="https://www.facebook.com/tr?id={{ estrutura.pixelCode }}&ev=PageView&noscri
 
   <footer class="pv-vm-footer">
     <div class="pv-vm-footer__links">
-      <a>TERMS</a>
-      <a>PRIVACY</a>
+      <a>[[ t.termos ]]</a>
+      <a>[[ t.privacidade ]]</a>
     </div>
-    <p class="pv-vm-footer__disclaimer">The information on this website has not been evaluated by the Food &amp; Drug Administration or any other medical body. We do not aim to diagnose, treat, cure or prevent any illness or disease. Information is shared for educational purposes only. You should always consult your doctor before acting on any content on this website, especially if you are pregnant, nursing, taking medication or have a medical condition</p>
+    <p class="pv-vm-footer__disclaimer">[[ t.disclaimer ]]</p>
 [% if modo == "ap" %]
     {{ estrutura.campoLivre }}
 [% endif %]
-    <p class="pv-vm-footer__copy">Copyright &copy; 2026. All Rights Reserved.</p>
+    <p class="pv-vm-footer__copy">Copyright &copy; 2026. [[ t.direitos ]]</p>
   </footer>
 [% if modo != "preview" %]
   <script>

@@ -107,6 +107,78 @@ POTE_CODENAME_RE = re.compile(r"product_codename=[^&\"']*?[_-](\d+)b(?:[_-]|&|$)
 POTE_IMG_RE = re.compile(r"(?:^|/)(\d+)bb?(?:[-_][\w-]*)?\.+[a-z]+$", re.IGNORECASE)
 TRADEMARKS_RE = re.compile(r"[®™©]")
 
+# Textos fixos do kit por idioma (o idioma vem do <html lang> da DTC; sem
+# lang = inglês). "economia"/"total" também são os rótulos que o parser
+# procura nos cards da DTC. O de foi tirado da DTC do SchlankWohl
+# (dg.schlankwohl.com/dtc).
+TEXTOS = {
+    "en": {
+        "oferta_antes": "Limited-Time Offer: <br> Get the",
+        "oferta_destaque": "Best Offer",
+        "oferta_depois": "on",
+        "titulo_2b": "Try Two",
+        "titulo_3b": "Most Popular",
+        "dias_2b": "30 Day Supply, 2 Bottles",
+        "dias_3b": "90 Day Supply, 3 Bottles",
+        "dias_6b": "180 Day Supply, 6 Bottles",
+        "dias_6b_mobile": "180 Day Supply",
+        "potes": "Bottles",
+        "por": "Per",
+        "pote": "Bottle",
+        "economia": "YOU SAVE",
+        "comprar": "BUY NOW",
+        "total": "TOTAL",
+        "garantia": "60 Days Money Back Guarantee",
+        "garantia_mobile": "60 Days Guarantee",
+        "frete": "*FREE SHIPPING",
+        "avaliacao": "Our customers say",
+        "termos": "TERMS",
+        "privacidade": "PRIVACY",
+        "disclaimer": (
+            "The information on this website has not been evaluated by the Food &amp; "
+            "Drug Administration or any other medical body. We do not aim to diagnose, "
+            "treat, cure or prevent any illness or disease. Information is shared for "
+            "educational purposes only. You should always consult your doctor before "
+            "acting on any content on this website, especially if you are pregnant, "
+            "nursing, taking medication or have a medical condition"
+        ),
+        "direitos": "All Rights Reserved.",
+    },
+    "de": {
+        "oferta_antes": "Zeitlich begrenztes Angebot: <br> Sichern Sie sich das",
+        "oferta_destaque": "beste Angebot",
+        "oferta_depois": "für",
+        "titulo_2b": "Probierpaket",
+        "titulo_3b": "Beliebteste Wahl",
+        "dias_2b": "60 Tage, 2 Flaschen",
+        "dias_3b": "90 Tage, 3 Flaschen",
+        "dias_6b": "180 Tage, 6 Flaschen",
+        "dias_6b_mobile": "180 Tage",
+        "potes": "Flaschen",
+        "por": "Pro",
+        "pote": "Flasche",
+        "economia": "SIE SPAREN",
+        "comprar": "JETZT KAUFEN",
+        "total": "GESAMT",
+        "garantia": "60 Tage Geld-zurück-Garantie",
+        "garantia_mobile": "60 Tage Garantie",
+        "frete": "*KOSTENLOSER VERSAND",
+        "avaliacao": "Unsere Kunden sagen",
+        "termos": "AGB",
+        "privacidade": "DATENSCHUTZ",
+        "disclaimer": (
+            "Die Informationen auf dieser Website wurden nicht von der US-amerikanischen "
+            "Arzneimittelbehörde (FDA) oder einer anderen medizinischen Stelle geprüft. "
+            "Wir beabsichtigen nicht, Krankheiten zu diagnostizieren, zu behandeln, zu "
+            "heilen oder ihnen vorzubeugen. Die Informationen dienen ausschließlich "
+            "Informationszwecken. Sie sollten immer Ihren Arzt konsultieren, bevor Sie "
+            "auf Grundlage von Inhalten dieser Website handeln, insbesondere wenn Sie "
+            "schwanger sind, stillen, Medikamente einnehmen oder an einer Erkrankung leiden."
+        ),
+        "direitos": "Alle Rechte vorbehalten.",
+    },
+}
+
 
 class VslTemplateError(Exception):
     """Erro esperado (DTC fora do padrão, config faltando, etc.)."""
@@ -142,6 +214,7 @@ class DtcData:
     potes: dict[str, Pote]
     imagens: dict[str, str]  # stem -> URL absoluta na DTC (sem as que usam o padrão)
     warnings: list[str] = field(default_factory=list)
+    idioma: str = "en"  # chave de TEXTOS
 
 
 # --- Extração da DTC ---------------------------------------------------------
@@ -195,7 +268,23 @@ def _pote_do_card(card) -> str | None:
     return None
 
 
-def _potes(soup: BeautifulSoup) -> dict[str, Pote]:
+def _idioma(soup: BeautifulSoup) -> str:
+    html = soup.find("html")
+    lang = str(html.get("lang") or "").strip().lower() if html else ""
+    idioma = re.split(r"[-_]", lang)[0] or "en"
+    if idioma not in TEXTOS:
+        raise VslTemplateError(
+            f"DTC em idioma {lang!r} — o kit só tem {', '.join(TEXTOS)}."
+        )
+    return idioma
+
+
+def _potes(soup: BeautifulSoup, idioma: str) -> dict[str, Pote]:
+    t = TEXTOS[idioma]
+    # "YOU SAVE $780!", "SIE SPAREN 184 €": valor + símbolo da moeda separado.
+    economia_re = re.compile(
+        rf"{re.escape(t['economia'])}\s*(\S+(?:\s[€£$]\S*)?)", re.IGNORECASE
+    )
     desktop = soup.select_one("#desktop")
     if desktop is None:
         raise VslTemplateError("DTC sem o bloco de ofertas #desktop.")
@@ -210,11 +299,13 @@ def _potes(soup: BeautifulSoup) -> dict[str, Pote]:
             (
                 m.group(1)
                 for p in card.find_all("p")
-                if (m := re.search(r"YOU SAVE\s*(\S+)", _texto(p), re.IGNORECASE))
+                if (m := economia_re.search(_texto(p)))
             ),
             "",
         )
-        total = next((p for p in card.find_all("p") if "TOTAL" in _texto(p).upper()), None)
+        total = next(
+            (p for p in card.find_all("p") if t["total"] in _texto(p).upper()), None
+        )
         total_de = _texto(total.select_one(".text-decoration-line-through")) if total else ""
         total_por = _texto(total.select_one(".fw-bold")) if total else ""
         if not all((preco, economia, total_de, total_por)):
@@ -257,6 +348,7 @@ def _imagens(soup: BeautifulSoup, base_url: str) -> dict[str, str]:
 def parse_dtc(html: str, base_url: str) -> DtcData:
     soup = BeautifulSoup(html, "html.parser")
     nome, slogan = _nome_e_slogan(soup)
+    idioma = _idioma(soup)
     cor_primaria, cor_escura = _cores(soup)
 
     warnings = []
@@ -283,9 +375,10 @@ def parse_dtc(html: str, base_url: str) -> DtcData:
         cor_primaria=cor_primaria,
         cor_escura=cor_escura,
         tracking_scripts="\n\n".join(tracking),
-        potes=_potes(soup),
+        potes=_potes(soup, idioma),
         imagens=_imagens(soup, base_url),
         warnings=warnings,
+        idioma=idioma,
     )
 
 
@@ -335,6 +428,8 @@ def render_kit(
     links = {p: _link(modo, p) for p in POTES}
     ctx = {
         "modo": modo,
+        "lang": dtc.idioma,
+        "t": TEXTOS[dtc.idioma],
         "nome": dtc.nome,
         "nome_com_slogan": f"{dtc.nome} — {dtc.slogan}" if dtc.slogan else dtc.nome,
         "cor_primaria": dtc.cor_primaria,
