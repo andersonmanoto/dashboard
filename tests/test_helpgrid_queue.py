@@ -245,3 +245,12 @@ def test_cron_venda_sem_secret_nao_envia(monkeypatch):
     db, seen = _run_cron(monkeypatch, [row], "")
     assert seen == []
     assert db.failed == [("v", 0, "HELPGRID_SECRET_KEY não configurada")]
+
+
+def test_sale_queue_url_off_unless_enabled():
+    from app.config import Settings
+
+    base = dict(helpgrid_sale_url=SALE_URL, helpgrid_secret_key="hg-secret", helpgrid_sale_enabled=False)
+    assert Settings(**base).helpgrid_sale_queue_url == ""
+    assert Settings(**{**base, "helpgrid_sale_enabled": True}).helpgrid_sale_queue_url == SALE_URL
+    assert Settings(helpgrid_sale_url=SALE_URL, helpgrid_secret_key="", helpgrid_sale_enabled=True).helpgrid_sale_queue_url == ""

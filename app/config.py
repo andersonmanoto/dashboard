@@ -183,11 +183,14 @@ class Settings(BaseSettings):
     helpgrid_abandon_url: str = ""
     helpgrid_sale_url: str = ""
     helpgrid_secret_key: str = ""
+    # Venda na fila da HelpGrid desligada por padrão (10/12: por enquanto só
+    # abandono). Ligar com HELPGRID_SALE_ENABLED=true quando liberarem.
+    helpgrid_sale_enabled: bool = False
 
     @property
     def helpgrid_sale_queue_url(self) -> str:
-        """URL de venda só quando dá pra assinar (sem secret, não enfileira)."""
-        if self.helpgrid_secret_key.strip():
+        """URL de venda só se ligada e dá pra assinar (senão, não enfileira)."""
+        if self.helpgrid_sale_enabled and self.helpgrid_secret_key.strip():
             return self.helpgrid_sale_url.strip()
         return ""
 
