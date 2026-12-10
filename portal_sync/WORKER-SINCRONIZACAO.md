@@ -30,7 +30,7 @@ Ordem, por causa das foreign keys:
 1. `niches`
 2. `networks`
 3. `products`
-4. `product_front_urls`, `product_network_scripts`, `product_html_templates`, `assets`
+4. `product_front_urls`, `product_network_scripts`, `product_html_templates`, `widgets`, `assets`
 5. `product_access` e `asset_access`, no mesmo passo do produto e do asset
 6. `checkouts`
 7. snapshots de lead, no TIGER-FINANCE (sem dependência: transação e conexão próprias)
@@ -71,7 +71,9 @@ Linha que deixou de ser elegível ganha `deleted_at`. Não apagar a linha: um de
 
 ### `products` → `portal.products`
 
-`id`, `niche_id`, `name`, `type`, `mockup`, `label`, `allow_catalog`, `top_offer_catalog`, `exclusive`.
+`id`, `niche_id`, `name`, `type`, `mockup`, `label`, `allow_catalog`, `top_offer_catalog`, `exclusive`, `assets`.
+
+`assets` (desde 10/12) é o link do Drive com os mockups do produto, texto copiado como está.
 
 A origem passa a ter `exclusive` (boolean) e `emails` (json, array de e-mails). Cada endereço vai para `portal.product_access`. Desde 10/12 a lista também vai para `portal.products.emails` (jsonb, pedido do Douglas): a mesma lista limpa do acesso (minúsculas, sem repetição, sem item vazio ou sem `@`) quando `exclusive` é true, `null` quando é false, como exige o check `products_exclusive_emails_check`. Produto exclusivo sem nenhum e-mail válido não é gravado (fica como estava no portal, com o acesso intacto) e entra no log como `skipped`, `exclusive_without_valid_emails`. No log de alterações os e-mails aparecem mascarados.
 
@@ -107,6 +109,10 @@ Isto é a página de frente. Não substitui `portal.checkouts`.
 `id`, `product_id`, `code`, `url`, `preview_link`, `status`, `allow_catalog`.
 
 Uma linha viva por produto e `lower(code)`.
+
+### `widgets` → `portal.widgets`
+
+Tabela inteira, sem filtro (desde 10/12). `id`, `product_id`, `network_id`, `widget_name`, `script_widget`. A origem garante uma linha por produto e rede e `widget_name` único; o portal não repete esses uniques (ver `migrations/20261210_portal_widgets.sql`).
 
 ### `assets` → `portal.assets`
 
@@ -214,7 +220,7 @@ LEADS_SNAPSHOT_DATABASE_URL=
 AFFILIATE_SOURCE_DATABASE_URL=
 ```
 
-`AFFILIATE_SOURCE_DATABASE_URL` vazio mantém o módulo de afiliados desligado. A URL do affiliateDash aponta para um papel com `SELECT` apenas em `niches`, `networks`, `products`, `products_urls`, `script_network_pages`, `product_html_templates`, `assets`, `checkouts` e nas 4 `snapshot_daily_leads_*`.
+`AFFILIATE_SOURCE_DATABASE_URL` vazio mantém o módulo de afiliados desligado. A URL do affiliateDash aponta para um papel com `SELECT` apenas em `niches`, `networks`, `products`, `products_urls`, `script_network_pages`, `product_html_templates`, `widgets`, `assets`, `checkouts` e nas 4 `snapshot_daily_leads_*`.
 
 Log de cada entidade: lidas, gravadas, apagadas, duração, erro. Não logar URL de conexão, service role, nem lista de e-mail.
 

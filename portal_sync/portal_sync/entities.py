@@ -223,7 +223,7 @@ def sync_products(ctx: Context, cur: psycopg.Cursor) -> Stats:
         cur,
         target="products",
         query="SELECT id, niche_id, name, type, mockup, label, allow_catalog, "
-        "top_offer_catalog, coalesce(exclusive, false) AS exclusive, emails, "
+        "top_offer_catalog, coalesce(exclusive, false) AS exclusive, emails, assets, "
         "updated_at AS source_updated_at FROM public.products",
         columns=[
             "id",
@@ -238,6 +238,8 @@ def sync_products(ctx: Context, cur: psycopg.Cursor) -> Stats:
             "active",
             "destination",
             "emails",
+            # Link do Drive com os mockups do produto (texto livre, desde 10/12).
+            "assets",
         ],
         transform=_product_transform,
         fk=[("niche_id", "niches")],
@@ -302,6 +304,21 @@ def sync_network_scripts(ctx: Context, cur: psycopg.Cursor) -> Stats:
         "updated_at AS source_updated_at FROM public.script_network_pages",
         columns=["id", "product_id", "network_id", "page_tag", "script"],
         transform=lambda r: {**r, "page_tag": rules.lower(r["page_tag"])},
+        fk=[("product_id", "products"), ("network_id", "networks")],
+    )
+    return stats
+
+
+def sync_widgets(ctx: Context, cur: psycopg.Cursor) -> Stats:
+    # Tabela inteira, sem filtro (pedido de 10/12). A origem já garante uma
+    # linha por produto+rede e widget_name único.
+    stats, _, _ = _simple(
+        ctx,
+        cur,
+        target="widgets",
+        query="SELECT id, product_id, network_id, widget_name, script_widget, "
+        "updated_at AS source_updated_at FROM public.widgets",
+        columns=["id", "product_id", "network_id", "widget_name", "script_widget"],
         fk=[("product_id", "products"), ("network_id", "networks")],
     )
     return stats
@@ -553,6 +570,7 @@ ENTITIES: list[Entity] = [
         sync_network_scripts,
     ),
     Entity("product_html_templates", frozenset({"products"}), sync_html_templates),
+    Entity("widgets", frozenset({"products", "networks"}), sync_widgets),
     Entity("assets", frozenset({"niches", "products"}), sync_assets),
     Entity("checkouts", frozenset({"products", "networks"}), sync_checkouts),
     *(
