@@ -13,6 +13,8 @@ class Settings:
     log_retention_days: int
     affiliate_dash_url: str
     portal_url: str
+    # TIGER-FINANCE (snapshots de lead em brz). Vazio = snapshots não rodam.
+    leads_url: str | None
     # Vazio = módulo de afiliados desligado (ver affiliates_source.py).
     affiliate_source_url: str | None
     # Alerta no Slack sem ciclo ok por alert_after_minutes (watchdog.py).
@@ -46,6 +48,7 @@ def load_settings() -> Settings:
         log_retention_days=retention,
         affiliate_dash_url=required("AFFILIATE_DASH_DATABASE_URL"),
         portal_url=required("PORTAL_DATABASE_URL"),
+        leads_url=os.environ.get("LEADS_SNAPSHOT_DATABASE_URL", "").strip() or None,
         affiliate_source_url=os.environ.get("AFFILIATE_SOURCE_DATABASE_URL", "").strip()
         or None,
         slack_bot_token=os.environ.get("SLACK_BOT_TOKEN", "").strip() or None,

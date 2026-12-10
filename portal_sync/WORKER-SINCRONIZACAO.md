@@ -10,7 +10,8 @@ Afiliados e afiliações ficam de fora desta primeira entrega. As tabelas `porta
 |---|---|---|
 | Origem do catálogo | affiliateDash | `SELECT` nas tabelas listadas abaixo |
 | Destino | AffiliatePortal, schema `portal` | upsert e, no checkout, replace |
-| Fora | `affiliate_groups`, `affiliates`, eventos, snapshots, `internal_aff_ids`, imposto, dono, tráfego | não lê |
+| Destino das snapshots de lead | TIGER-FINANCE, schema `brz` | upsert |
+| Fora | `affiliate_groups`, `affiliates`, eventos, demais snapshots, `internal_aff_ids`, imposto, dono, tráfego | não lê |
 
 Credencial de leitura do affiliateDash e credencial de escrita do portal ficam só no ambiente do processo. Não entram no front, na anon key, nem em tabela.
 
@@ -32,6 +33,7 @@ Ordem, por causa das foreign keys:
 4. `product_front_urls`, `product_network_scripts`, `product_html_templates`, `assets`
 5. `product_access` e `asset_access`, no mesmo passo do produto e do asset
 6. `checkouts`
+7. snapshots de lead, no TIGER-FINANCE (sem dependência: transação e conexão próprias)
 
 Cada entidade abre a própria transação no portal. Falha numa entidade grava o erro, não avança o estado dessa entidade e segue para a próxima que não dependa dela. Nichos com falha interrompem produtos e o que aponta para produto. O ciclo seguinte, 5 minutos depois, tenta de novo.
 
@@ -113,6 +115,17 @@ Elegível: `lower(destination)` em `all` ou `affiliate`. Destino `internal` não
 `id`, `type`, `destination`, `niche_id`, `product_id`, `mechanism`, `name`, `drive_url`.
 
 `type` é `ads` ou `vsl`. `affiliate_emails` não fica nesta tabela. O ciclo grava o acesso em `portal.asset_access` no mesmo passo.
+
+## Snapshots de lead
+
+Desde 10/12. As 4 snapshots diárias de envio de lead vão para o **TIGER-FINANCE** (projeto `gfzpnlznqabhzcdaoxzt`), schema `brz`, com o mesmo nome: `snapshot_daily_leads_email` (AWeber), `snapshot_daily_leads_sms` (SlickText), `snapshot_daily_leads_nuyu` e `snapshot_daily_leads_sales_bound`. Não vão para o portal.
+
+- copia `id`, `snapshot_date`, `platform`, `qty_neworder_success`, `qty_neworder_error`, `qty_abandon_success`, `qty_abandon_error`, `product_id`, `network_id`
+- mais `product_name` e `network_name`, lidos de `products`/`networks` do affiliateDash na hora da cópia (no TIGER-FINANCE não há essas tabelas; os UUIDs vão sem FK). Nome alterado na origem atualiza a linha no ciclo seguinte
+- todas as linhas, sem filtro; produto e rede nulos são válidos
+- upsert e soft delete como no catálogo. A origem só faz UPSERT (pg_cron a cada 15 min, hoje e ontem), então `deleted_at` só aparece depois de uma limpeza manual lá
+- conexão própria (`LEADS_SNAPSHOT_DATABASE_URL`, papel `leads_snapshot_sync`), aberta no passo das snapshots. TIGER-FINANCE fora do ar derruba só essas 4 entidades (o ciclo fica com erro e conta para o alerta); o catálogo segue normal. Variável vazia = as 4 nem rodam
+- tabelas e papel: `migrations/20261210_tiger_finance_snapshot_daily_leads.sql`
 
 ## Checkouts
 
@@ -197,10 +210,11 @@ Contrato mínimo que o outro banco precisa ter antes de ligar o adaptador, seja 
 SYNC_INTERVAL_SECONDS=300
 AFFILIATE_DASH_DATABASE_URL=
 PORTAL_DATABASE_URL=
+LEADS_SNAPSHOT_DATABASE_URL=
 AFFILIATE_SOURCE_DATABASE_URL=
 ```
 
-`AFFILIATE_SOURCE_DATABASE_URL` vazio mantém o módulo de afiliados desligado. A URL do affiliateDash aponta para um papel com `SELECT` apenas em `niches`, `networks`, `products`, `products_urls`, `script_network_pages`, `product_html_templates`, `assets` e `checkouts`.
+`AFFILIATE_SOURCE_DATABASE_URL` vazio mantém o módulo de afiliados desligado. A URL do affiliateDash aponta para um papel com `SELECT` apenas em `niches`, `networks`, `products`, `products_urls`, `script_network_pages`, `product_html_templates`, `assets`, `checkouts` e nas 4 `snapshot_daily_leads_*`.
 
 Log de cada entidade: lidas, gravadas, apagadas, duração, erro. Não logar URL de conexão, service role, nem lista de e-mail.
 

@@ -1,13 +1,19 @@
 # portal_sync
 
-Copia o catálogo do affiliateDash para o schema `portal` do AffiliatePortal a
-cada `SYNC_INTERVAL_SECONDS` (300). Spec completa: `WORKER-SINCRONIZACAO.md`.
+Copia o catálogo do affiliateDash para o schema `portal` do AffiliatePortal e as
+4 snapshots diárias de envio de lead (`snapshot_daily_leads_email`/`sms`/`nuyu`/
+`sales_bound`) para o schema `brz` do TIGER-FINANCE, a cada
+`SYNC_INTERVAL_SECONDS` (300). Spec completa: `WORKER-SINCRONIZACAO.md`.
 
 ## Rodar
 
 ```sh
 # uma vez, no affiliateDash (SQL editor), depois do papel reader
 migrations/20261209_portal_sync_log_affiliatedash.sql
+migrations/20261210_role_reader_snapshot_leads.sql
+
+# uma vez, no TIGER-FINANCE (SQL editor): tabelas em brz + papel leads_snapshot_sync
+migrations/20261210_tiger_finance_snapshot_daily_leads.sql
 
 # VPS: .env.portal-sync na raiz do repo (modelo em portal_sync/.env.portal-sync.example)
 podman-compose build portal_sync && podman-compose up -d portal_sync

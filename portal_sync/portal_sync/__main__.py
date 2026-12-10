@@ -50,6 +50,8 @@ def main(argv: list[str]) -> int:
         watchdog.start(stop)
         if not settings.slack_bot_token:
             log.warning("SLACK_BOT_TOKEN vazio: alerta de sync parado só no log")
+    if not settings.leads_url:
+        log.warning("LEADS_SNAPSHOT_DATABASE_URL vazio: snapshots de lead não sincronizam")
     log.info(
         "portal_sync iniciado (intervalo=%ss%s)",
         settings.interval_seconds,
@@ -63,6 +65,7 @@ def main(argv: list[str]) -> int:
                 settings.affiliate_dash_url,
                 settings.portal_url,
                 settings.log_retention_days,
+                settings.leads_url,
             ):
                 watchdog.cycle_ok()
         except Exception as exc:  # noqa: BLE001 - conexão caiu etc.; tenta no próximo

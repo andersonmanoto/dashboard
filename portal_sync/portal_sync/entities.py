@@ -444,11 +444,70 @@ def sync_checkouts(ctx: Context, cur: psycopg.Cursor) -> Stats:
     return stats
 
 
+# --- snapshots de lead ----------------------------------------------------------
+
+# As 4 snapshots diárias de envio de lead (AWeber, SlickText, Nuyu,
+# SalesBound) vão para o TIGER-FINANCE, schema brz, com o mesmo nome (não
+# para o portal). Lá não existem products/networks: os UUIDs vão soltos, sem
+# FK, junto com o nome do produto e da rede no momento da cópia. A origem só
+# faz UPSERT pelo cron, então o soft delete só pega limpeza manual. Produto e
+# rede nulos são válidos (lead sem venda ligada).
+LEADS_SCHEMA = "brz"
+
+SNAPSHOT_LEAD_TABLES = (
+    "snapshot_daily_leads_email",
+    "snapshot_daily_leads_sms",
+    "snapshot_daily_leads_nuyu",
+    "snapshot_daily_leads_sales_bound",
+)
+
+_SNAPSHOT_LEAD_COLUMNS = [
+    "id",
+    "snapshot_date",
+    "platform",
+    "qty_neworder_success",
+    "qty_neworder_error",
+    "qty_abandon_success",
+    "qty_abandon_error",
+    "product_id",
+    "product_name",
+    "network_id",
+    "network_name",
+]
+
+
+def _snapshot_leads(table_name: str) -> Callable[[Context, psycopg.Cursor], Stats]:
+    def run(ctx: Context, cur: psycopg.Cursor) -> Stats:
+        # Nome mudou na origem: a linha muda (product_name) e o upsert grava,
+        # mesmo sem o updated_at da snapshot andar.
+        stats, _, _ = _simple(
+            ctx,
+            cur,
+            target=f"{LEADS_SCHEMA}.{table_name}",
+            query="SELECT s.id, s.snapshot_date, s.platform, s.qty_neworder_success, "
+            "s.qty_neworder_error, s.qty_abandon_success, s.qty_abandon_error, "
+            "s.product_id, p.name AS product_name, "
+            "s.network_id, n.name AS network_name, "
+            "s.updated_at AS source_updated_at "
+            f"FROM public.{table_name} s "
+            "LEFT JOIN public.products p ON p.id = s.product_id "
+            "LEFT JOIN public.networks n ON n.id = s.network_id",
+            columns=_SNAPSHOT_LEAD_COLUMNS,
+        )
+        return stats
+
+    run.__name__ = f"sync_{table_name}"
+    return run
+
+
 @dataclass(frozen=True)
 class Entity:
     name: str
     depends_on: frozenset[str]
     run: Callable[[Context, psycopg.Cursor], Stats]
+    # Banco de destino: "portal" (AffiliatePortal) ou "leads" (TIGER-FINANCE,
+    # LEADS_SNAPSHOT_DATABASE_URL). O cursor recebido é desse banco.
+    dest: str = "portal"
 
 
 # Ordem das FKs. Entidade cuja dependência falhou no ciclo não roda.
@@ -465,4 +524,8 @@ ENTITIES: list[Entity] = [
     Entity("product_html_templates", frozenset({"products"}), sync_html_templates),
     Entity("assets", frozenset({"niches", "products"}), sync_assets),
     Entity("checkouts", frozenset({"products", "networks"}), sync_checkouts),
+    *(
+        Entity(t, frozenset(), _snapshot_leads(t), dest="leads")
+        for t in SNAPSHOT_LEAD_TABLES
+    ),
 ]

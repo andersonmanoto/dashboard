@@ -43,7 +43,8 @@ def connect_log(url: str) -> psycopg.Connection:
     return conn
 
 
-def connect_portal(url: str, *, autocommit: bool = False) -> psycopg.Connection:
+def connect_target(url: str, *, autocommit: bool = False) -> psycopg.Connection:
+    """Banco de destino (portal ou TIGER-FINANCE)."""
     return psycopg.connect(
         url,
         autocommit=autocommit,
@@ -54,7 +55,9 @@ def connect_portal(url: str, *, autocommit: bool = False) -> psycopg.Connection:
 
 
 def table(name: str) -> sql.Composed:
-    return sql.SQL("{}.{}").format(sql.Identifier(SCHEMA), sql.Identifier(name))
+    """Tabela no schema portal; "schema.tabela" escolhe outro schema."""
+    schema, _, tbl = name.rpartition(".")
+    return sql.SQL("{}.{}").format(sql.Identifier(schema or SCHEMA), sql.Identifier(tbl))
 
 
 def _upsert_query(table_name: str, cols: list[str], soft_delete: bool) -> sql.Composed:
