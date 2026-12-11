@@ -80,3 +80,10 @@ def test_resolver_match_and_conflict():
     assert r.resolve("dup@x.com") == "a"
     assert r.resolve("dup@x.com") == "a"
     assert r.conflicts == 1
+
+
+def test_resolver_emails_as_text():
+    # portal.affiliates.emails é text (um e-mail), não text[].
+    r = rules.AffiliateResolver([("a", " Solo@X.com "), ("b", "")])
+    assert r.resolve("solo@x.com") == "a"
+    assert r.resolve("s") is None

@@ -144,6 +144,11 @@ class AffiliateResolver:
     def __init__(self, affiliates: Iterable[tuple[Any, Any]]):
         by_email: dict[str, set] = defaultdict(set)
         for affiliate_id, emails in affiliates:
+            # portal.affiliates.emails é text com UM e-mail (CHECK usa
+            # array[emails]); iterar a string direto dava letra por letra e
+            # nenhum e-mail casava. Lista continua aceita.
+            if isinstance(emails, str):
+                emails = [emails]
             for raw in emails or []:
                 email = normalize_email(raw)
                 if email:

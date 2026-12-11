@@ -9,7 +9,7 @@ pessoa, aff_id por produto e rede, sinal de ativo e updated_at que avance em
 cadastro, edição e inativação. affiliate_groups/affiliates do affiliateDash
 NÃO são essa origem.
 
-- portal.affiliates: id, name, emails (text[], todos com '@'), active,
+- portal.affiliates: id, name, emails (text, um e-mail com @), active,
   source_updated_at, synced_at, deleted_at. Nunca profile_id.
 - portal.affiliations: id, product_id, network_id, affiliate_id, aff_id,
   active, source_updated_at, synced_at, deleted_at. Produto e rede precisam
