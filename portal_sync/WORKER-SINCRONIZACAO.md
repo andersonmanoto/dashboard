@@ -120,7 +120,9 @@ Elegível: `lower(destination)` em `all` ou `affiliate`. Destino `internal` não
 
 `id`, `type`, `destination`, `niche_id`, `product_id`, `mechanism`, `name`, `drive_url`.
 
-`type` é `ads` ou `vsl`. `affiliate_emails` não fica nesta tabela. O ciclo grava o acesso em `portal.asset_access` no mesmo passo.
+`type` é `ads` ou `vsl`. O ciclo grava o acesso em `portal.asset_access` no mesmo passo.
+
+Desde 11/12 `portal.assets.affiliate_emails` (jsonb) espelha a origem: com `destination = affiliate`, recebe a mesma lista limpa do acesso (minúsculas, sem repetição, sem item vazio ou sem `@`), ou `null` se não sobrar e-mail. Com `destination = all`, fica `null`. A RLS usa `asset_access`, não esta coluna. No log de alterações os e-mails aparecem mascarados.
 
 ## Snapshots de lead
 

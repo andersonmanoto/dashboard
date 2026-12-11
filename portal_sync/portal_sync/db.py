@@ -102,7 +102,7 @@ def _plain(value: Any) -> Any:
 
 def _diff(column: str, old: Any, new: Any) -> dict:
     new = _plain(new)
-    if column == "emails":
+    if column in ("emails", "affiliate_emails"):
         # Log não guarda e-mail por extenso (mesma regra do acesso).
         def masked(v: Any) -> Any:
             return [mask_email(e) for e in v] if isinstance(v, list) else v

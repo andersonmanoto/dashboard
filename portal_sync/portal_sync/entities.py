@@ -348,10 +348,21 @@ def sync_html_templates(ctx: Context, cur: psycopg.Cursor) -> Stats:
 
 def sync_assets(ctx: Context, cur: psycopg.Cursor) -> Stats:
     def transform(row: dict) -> dict:
+        destination = rules.lower(row["destination"])
+        # portal.assets.affiliate_emails (jsonb, criada fora do repo): espelho
+        # da origem, null quando destination = all. Grava a mesma lista limpa
+        # que vai para asset_access; o valor cru fica para o acesso.
+        emails, _ = (
+            rules.parse_email_list(row["affiliate_emails"])
+            if destination == "affiliate"
+            else ([], 0)
+        )
         return {
             **row,
             "type": rules.lower(row["type"]),
-            "destination": rules.lower(row["destination"]),
+            "destination": destination,
+            "affiliate_emails_raw": row["affiliate_emails"],
+            "affiliate_emails": Jsonb(emails) if emails else None,
         }
 
     stats, rows, failed = _simple(
@@ -370,6 +381,7 @@ def sync_assets(ctx: Context, cur: psycopg.Cursor) -> Stats:
             "mechanism",
             "name",
             "drive_url",
+            "affiliate_emails",
         ],
         eligible=rules.asset_eligible,
         transform=transform,
@@ -383,7 +395,7 @@ def sync_assets(ctx: Context, cur: psycopg.Cursor) -> Stats:
         if row["destination"] == "all":
             desired[row["id"]] = [rules.ALL_AFFILIATES_EMAIL]
         else:
-            emails, bad = rules.parse_email_list(row.get("affiliate_emails"))
+            emails, bad = rules.parse_email_list(row.get("affiliate_emails_raw"))
             ignored += bad
             _record_bad_emails(stats, row["id"], bad, "assets.affiliate_emails")
             if emails:
