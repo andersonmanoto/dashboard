@@ -554,3 +554,39 @@ def test_contato_unsubscribed_nao_e_reinscrito(monkeypatch):
 def test_descadastrado_em_todas_as_contas_e_skipped(phone, slicktext):
     slicktext["value"] = SendResult.OPTED_OUT
     assert _send() == AbandonOutcome.skipped("contato_descadastrado")
+
+
+def _sent_url(monkeypatch, checkout, platform=None):
+    sent = []
+    monkeypatch.setattr(
+        slicktext_service,
+        "_sync_to_slicktext",
+        lambda payload, *a, **kw: sent.append(payload) or SendResult.SUCCESS,
+    )
+    kwargs = {"platform": platform} if platform else {}
+    outcome = asyncio.run(
+        process_slicktext_sync_task(
+            PAYLOAD, FakeSettings(), FakeRepo([checkout], [ACCOUNT]), **kwargs
+        )
+    )
+    assert outcome == AbandonOutcome.synced()
+    return sent[0]["url_abandonada"]
+
+
+def _sem_aff_sms(url):
+    return {**CHECKOUT, "url": url, "products": {**CHECKOUT["products"], "aff_id_sms": None}}
+
+
+def test_buygoods_sem_aff_id_sms_envia_aff_id_zero(phone, monkeypatch):
+    url = _sent_url(monkeypatch, _sem_aff_sms(CHECKOUT["url"]))
+    assert url == "https://buygoods.com/secure/checkout.html?x=1&aff_id=0"
+
+
+def test_buygoods_com_aff_id_sms(phone, monkeypatch):
+    url = _sent_url(monkeypatch, CHECKOUT)
+    assert url == "https://buygoods.com/secure/checkout.html?x=1&aff_id=99"
+
+
+def test_jvzoo_vai_com_url_pura(phone, monkeypatch):
+    jvz = "https://www.jvzoo.com/b/119307/462181/99"
+    assert _sent_url(monkeypatch, _sem_aff_sms(jvz), "JVZoo") == jvz

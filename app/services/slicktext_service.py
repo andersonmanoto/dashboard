@@ -406,16 +406,19 @@ async def process_slicktext_sync_task(
         # "&aff_id=" ali gerava link quebrado. Vai a url bruta.
         # DigiStore24: aff_id_sms também é da BuyGoods; vai a url bruta, e
         # vazia se o checkout ainda não tiver url cadastrada.
-        if platform in (NetworkType.PAGAMERICAN.value, NetworkType.DIGISTORE24.value):
+        # JVZoo: checkouts.url é https://www.jvzoo.com/b/<conta>/<produto>/99,
+        # sem query string, e o parâmetro de afiliado de lá é `aid` -- o
+        # "&aff_id=" quebraria o link. Vai a url bruta também.
+        if platform in (
+            NetworkType.PAGAMERICAN.value,
+            NetworkType.DIGISTORE24.value,
+            NetworkType.JVZOO.value,
+        ):
             url_abandonada_final = checkout_url or ""
         else:
-            if not aff_id_sms:
-                logger.info(
-                    f"SlickText ignorado: 'aff_id_sms' vazio para '{product_name}' (codename: {product_codename})."
-                )
-                return AbandonOutcome.skipped(f"aff_id_sms vazio: {product_name}")
-
-            url_abandonada_final = f"{checkout_url}&aff_id={aff_id_sms}"
+            # BuyGoods: sem afiliado SMS cadastrado o lead vai mesmo assim,
+            # com aff_id=0 (antes a linha era pulada).
+            url_abandonada_final = f"{checkout_url}&aff_id={aff_id_sms or 0}"
 
     except Exception as e:
         logger.error(
