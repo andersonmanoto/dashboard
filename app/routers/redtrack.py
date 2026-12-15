@@ -8,6 +8,7 @@ from app.config import Settings, get_settings
 from app.dependencies import verify_redtrack_offers_key
 from app.services.autopages_service import AutoPagesError
 from app.services.offer_announcement import notify_offer_created
+from app.services.catalog_template_service import publish_catalog_template_for_offer
 from app.services.vsl_template_auto import generate_vsl_templates_for_offer
 from app.services.redtrack_offer_service import RedTrackOfferService
 from app.services.redtrack_offer_url_service import (
@@ -77,6 +78,10 @@ async def create_redtrack_offers(
     pv1, url do preview, nicho do produto). Avisa
     no #monitor-sites (criado com as URLs, não necessário com o motivo, ou
     falha) -- ver vsl_template_auto.py.
+    Também em background, publica o template HTML do catálogo de afiliados
+    (ZIP em catalog.tigeroffers.com + linha em product_html_templates) se o
+    produto ainda não tem nenhum e allow_aff_link não é false -- ver
+    catalog_template_service.py.
     """
     try:
         service = RedTrackOfferService(settings)
@@ -90,6 +95,9 @@ async def create_redtrack_offers(
     background_tasks.add_task(notify_offer_created, settings, payload.model_dump())
     background_tasks.add_task(
         generate_vsl_templates_for_offer, settings, payload.model_dump()
+    )
+    background_tasks.add_task(
+        publish_catalog_template_for_offer, settings, payload.model_dump()
     )
 
     return {

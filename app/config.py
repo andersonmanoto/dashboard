@@ -123,6 +123,12 @@ class Settings(BaseSettings):
     psstock_pvs_dir: str = ""
     psstock_pvs_url: str = "https://psstock.site/PVs"
 
+    # ZIPs do catálogo de afiliados (mesma hospedagem/credencial do ssh_host)
+    catalog_templates_dir: str = (
+        "/home/u463185610/domains/catalog.tigeroffers.com/public_html/assets/html-templates"
+    )
+    catalog_templates_url: str = "https://catalog.tigeroffers.com/assets/html-templates"
+
     # AutoPages (projeto Supabase separado)
     autopages_supabase_url: str = ""
     autopages_supabase_service_role: str = ""

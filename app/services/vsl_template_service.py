@@ -42,7 +42,7 @@ from app.config import Settings
 KIT_DIR = Path(__file__).resolve().parents[2] / "templates" / "vsl_kit"
 
 POTES = ("2b", "3b", "6b")
-MODOS = ("preview", "ap", "aff")
+MODOS = ("preview", "ap", "aff", "catalogo")
 # Kits que generate() sobe: "pv" = preview + (ap) do AutoPages em
 # PVs/{codigo}/{pagina}[(ap)]; "aff" = template da Aff Page em
 # PVs/{codigo}/aff/{pagina}(ap) (o /criar-aff-page do full_midias lê dali).
@@ -421,7 +421,9 @@ def render_kit(
     modo: "preview" (área de edição rápida), "ap" (Jinja2 do AutoPages,
     `estrutura.*`) ou "aff" (Jinja2 da Aff Page do /criar-aff-page do
     full_midias, `aff_page.*`: sem pixel do Meta, campoLivre nem script do
-    RedTrack -- igual a PVs/{VpMnd,TtnHny}/aff/pv1(ap)).
+    RedTrack -- igual a PVs/{VpMnd,TtnHny}/aff/pv1(ap)) ou "catalogo" (o
+    preview sem CDN de fonte e com .esconder !important; vira o ZIP do
+    catálogo de afiliados, ver catalog_template_service.py).
     """
     if modo not in MODOS:
         raise ValueError(f"modo {modo!r} inválido (use {MODOS})")

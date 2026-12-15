@@ -13,10 +13,10 @@
   <title>[[ nome ]]</title>
   <link rel="preconnect" href="https://scripts.converteai.net" crossorigin>
   <link rel="dns-prefetch" href="https://scripts.converteai.net">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
+[% if modo != "catalogo" %]  <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap">
-  <link rel="stylesheet" href="assets/css/main.css">
+[% endif %]  <link rel="stylesheet" href="assets/css/main.css">
   <link rel="stylesheet" href="assets/css/pricing-cards.css">
 [% if modo == "aff" %]
 <style>.esconder{display:none;}</style>
@@ -43,7 +43,8 @@ src="https://www.facebook.com/tr?id={{ estrutura.pixelCode }}&ev=PageView&noscri
 <!-- End Meta Pixel Code -->
 {% endif %}
 [% else %]
-  <!-- ============================================================
+[% if modo == "catalogo" %]  <style>.esconder{display:none!important;}</style>
+[% endif %]  <!-- ============================================================
      ÁREA DE EDIÇÃO RÁPIDA
      Edite SOMENTE o que está nesta seção.
      ============================================================ -->
@@ -170,8 +171,8 @@ src="https://www.facebook.com/tr?id={{ estrutura.pixelCode }}&ev=PageView&noscri
 [[ tracking_scripts ]]
 </head>
 <body data-version="2.9" class="pv-vm">
-  <!-- Layout de referência: preview do VapoMend (psstock.site/PVs/VpMnd/pv1) -->
-  <section class="pv-vm-vsl">
+[% if modo != "catalogo" %]  <!-- Layout de referência: preview do VapoMend (psstock.site/PVs/VpMnd/pv1) -->
+[% endif %]  <section class="pv-vm-vsl">
     <div class="pv-vm-vsl__inner">
 [% if modo == "aff" %]
                     <!-- VSL -->
@@ -398,7 +399,7 @@ src="https://www.facebook.com/tr?id={{ estrutura.pixelCode }}&ev=PageView&noscri
 [% endif %]
     <p class="pv-vm-footer__copy">Copyright &copy; 2026. [[ t.direitos ]]</p>
   </footer>
-[% if modo != "preview" %]
+[% if modo in ("ap", "aff") %]
   <script>
 /* ALTERE O VALOR 10 PARA OS SEGUNDOS EM QUE AS SEÇÕES VÃO APARECER */
 const delaySeconds = [% if modo == "aff" %]{{ aff_page.pitchTime or 0 }}[% else %]{{ estrutura.pitchTime or 0 }}[% endif %];
