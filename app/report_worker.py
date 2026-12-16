@@ -1,5 +1,4 @@
 from arq.connections import RedisSettings
-from arq import cron
 from loguru import logger
 
 from app.config import get_settings
@@ -94,11 +93,9 @@ class ReportWorkerSettings:
         task_funnel_sync,
     ]
 
-    # AGENDAMENTO DO CRON
-    cron_jobs = [
-        # Refunds MaxWeb: Dispara TODOS OS DIAS às 08:00 AM BRT (11:00 AM na VPS)
-        cron(cron_maxweb_refund_warning, hour=10, minute=55),
-    ]
+    # Alerta de refund da MaxWeb no Slack desligado em 16/12/2026. Pra religar:
+    # cron(cron_maxweb_refund_warning, hour=10, minute=55)  (from arq import cron)
+    cron_jobs = []
 
     max_jobs = 5
     # 480s dá folga pro funnel-sync (medido ~107s só de listagem SFTP recursiva
