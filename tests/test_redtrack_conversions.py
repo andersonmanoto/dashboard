@@ -275,3 +275,133 @@ def test_pagamerican_nunca_enfileira_mesmo_na_lista():
         redtrack_networks=frozenset({"PagAmerican"}),
     ).enqueue_redtrack_conversion(event, None)
     assert db.enqueued == []
+
+
+# ========== JVZOO ==========
+# Formato real do JVZIPN v2 (venda de 21/12), com cliente, transaction_id e
+# afiliado trocados. O `tid` de cima vem vazio; o clickid chega em other_params.
+PAYLOAD_JVZOO = {
+    "transaction_id": "JVTESTE123",
+    "transaction_type": "SALE",
+    "date": "2026-12-21 09:53:46",
+    "product_id": "458400",
+    "product_name": "MaroBrain - 6 Bottles",
+    "affiliate_id": "3659731",
+    "affiliate_name": "Tiger Teste",
+    "customer_email": "cliente@example.com",
+    "payment_method": "JVZooPay",
+    "total": "294.00",
+    "tax_total": "0.00",
+    "tid": "",
+    "other_params": "aid=3659731&tid=6ab9e90dedb37fb6aea7aaef",
+    "transactionPayouts": (
+        '[{"payee_amount":"24.59","payout_type":"JVZOO DOT COM"},'
+        '{"payee_amount":"240.00","payout_type":"AFFILIATES"},'
+        '{"payee_amount":"294.00","payout_type":"JV"}]'
+    ),
+}
+
+JVZOO = frozenset({"BuyGoods", "JVZoo"})
+
+
+def _jvzoo_event(**payload_overrides):
+    payload = {**PAYLOAD_JVZOO, **payload_overrides}
+    event = PayloadNormalizer().normalize(NetworkType.JVZOO, payload)
+    event.product_id = uuid4()
+    event.checkout_id = uuid4()
+    event.funnel_stage = "Purchase"
+    return event
+
+
+def test_row_jvzoo():
+    row = build_conversion_row(_jvzoo_event(), "evt-jv")
+
+    assert row["status"] == "pending"
+    assert row["skip_reason"] is None
+    assert row["network"] == "JVZoo"
+    assert row["event_order_id"] == "JVTESTE123"
+    assert row["bg_order_id"] == "JVTESTE123"
+    assert row["payload"] == {
+        "campaign_id": "",
+        "clickid": "6ab9e90dedb37fb6aea7aaef",
+        "type": "Purchase",
+        "payout": 240.0,
+        # 09:53:46 em Nova York (EST, UTC-5)
+        "created_at": "2026-12-21T14:53:46Z",
+    }
+
+
+def test_jvzoo_created_at_horario_de_verao():
+    row = build_conversion_row(_jvzoo_event(date="2026-10-26 11:21:52"), None)
+    assert row["payload"]["created_at"] == "2026-10-26T15:21:52Z"  # EDT, UTC-4
+
+
+@pytest.mark.parametrize(
+    "overrides, skip_reason",
+    [
+        ({"other_params": "aid=3659731"}, "invalid_click_id"),
+        ({"other_params": "aid=3659731&tid=1766325226123"}, "invalid_click_id"),
+        ({"date": ""}, "missing_created_at"),
+        ({"transactionPayouts": ""}, "missing_payout"),
+    ],
+)
+def test_jvzoo_sai_skipped(overrides, skip_reason):
+    row = build_conversion_row(_jvzoo_event(**overrides), None)
+    assert row["status"] == "skipped"
+    assert row["skip_reason"] == skip_reason
+
+
+def test_jvzoo_v1_sai_skipped():
+    """No v1 a data do evento é UTC: não pode ser lida como Nova York."""
+    event = PayloadNormalizer().normalize(
+        NetworkType.JVZOO,
+        {
+            "ctransreceipt": "JVV1TESTE",
+            "ctransaction": "SALE",
+            "ctranstime": "1798037626",
+            "ctransamount": "29400",
+            "ctransaffiliate": "3659731",
+            "cproditem": "458400",
+            "caffitid": "6ab9e90dedb37fb6aea7aaef",
+        },
+    )
+    event.checkout_id = uuid4()
+    row = build_conversion_row(event, None)
+    assert row["status"] == "skipped"
+    assert row["skip_reason"] == "missing_created_at"
+
+
+def test_jvzoo_desligada_por_padrao():
+    db = FakeDB(internal=True)
+    EventProcessor(db, redtrack_send_from="2026-09-28").enqueue_redtrack_conversion(
+        _jvzoo_event(), None
+    )
+    assert db.enqueued == []
+
+
+def test_jvzoo_enfileira_quando_ligada():
+    db = FakeDB(internal=True)
+    EventProcessor(
+        db, redtrack_send_from="2026-09-28", redtrack_networks=JVZOO
+    ).enqueue_redtrack_conversion(_jvzoo_event(), "evt-jv")
+    assert len(db.enqueued) == 1
+    assert db.enqueued[0]["network"] == "JVZoo"
+
+
+@pytest.mark.parametrize(
+    "internal, overrides, funnel_stage",
+    [
+        (False, {}, "Purchase"),  # afiliado externo
+        (True, {}, "Up1"),  # upsell não vai
+        (True, {"transaction_type": "RFND"}, "Purchase"),
+        (True, {"transaction_type": "BILL"}, "Purchase"),
+    ],
+)
+def test_jvzoo_nao_enfileira(internal, overrides, funnel_stage):
+    db = FakeDB(internal=internal)
+    event = _jvzoo_event(**overrides)
+    event.funnel_stage = funnel_stage
+    EventProcessor(
+        db, redtrack_send_from="2026-09-28", redtrack_networks=JVZOO
+    ).enqueue_redtrack_conversion(event, None)
+    assert db.enqueued == []

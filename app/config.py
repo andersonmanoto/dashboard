@@ -86,7 +86,8 @@ class Settings(BaseSettings):
     redtrack_conversions_excluded_product_ids: str = ""
     # Redes (NetworkType.value, separadas por vírgula) que enviam conversões.
     # DigiStore24 fica de fora até a conta de afiliado da Tiger estar no ar e
-    # o IPN de afiliado validado com uma venda real.
+    # o IPN de afiliado validado com uma venda real. JVZoo fica de fora até os
+    # pares (produto, aid) estarem em internal_aff_ids.
     redtrack_conversions_networks: str = "BuyGoods"
 
     @property

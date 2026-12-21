@@ -22,7 +22,7 @@ Uso:
     PYTHONPATH=app python3 app/scripts/reconcile_redtrack_conversions.py <from> <to> [rede]
 
     <from>/<to> no formato YYYY-MM-DD (data de chegada do IPN, UTC, inclusiva).
-    [rede] = NetworkType.value (BuyGoods, DigiStore24). Padrão: BuyGoods.
+    [rede] = NetworkType.value (BuyGoods, DigiStore24, JVZoo). Padrão: BuyGoods.
 """
 
 import asyncio
@@ -42,7 +42,7 @@ async def main() -> None:
     if len(sys.argv) not in (3, 4):
         logger.error(
             "Uso: PYTHONPATH=app python3 app/scripts/reconcile_redtrack_conversions.py "
-            "<from YYYY-MM-DD> <to YYYY-MM-DD> [BuyGoods|DigiStore24]"
+            "<from YYYY-MM-DD> <to YYYY-MM-DD> [BuyGoods|DigiStore24|JVZoo]"
         )
         return
 

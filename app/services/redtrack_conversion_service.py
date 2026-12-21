@@ -3,7 +3,7 @@ Monta as conversões que vão pra API do RedTrack (POST /conversions).
 
 Por enquanto só vendas de front (Purchase) de pares (produto, aff_id)
 cadastrados em internal_aff_ids -- upsells/downsells não são enviados. Redes
-suportadas: BuyGoods (no ar) e DigiStore24 (pronta, liga via
+suportadas: BuyGoods (no ar), DigiStore24 e JVZoo (prontas, ligam via
 REDTRACK_CONVERSIONS_NETWORKS). Quem decide se o evento entra na fila é o
 EventProcessor; aqui só se monta a linha da redtrack_conversion_queue.
 """
@@ -21,15 +21,20 @@ REDTRACK_CONVERSION_TYPE = "Purchase"
 # Redes que este módulo sabe montar (created_at + filtro de venda nova).
 # Ligar/desligar o envio de cada uma é na config, não aqui.
 SUPPORTED_NETWORKS = frozenset(
-    {NetworkType.BUYGOODS.value, NetworkType.DIGISTORE24.value}
+    {
+        NetworkType.BUYGOODS.value,
+        NetworkType.DIGISTORE24.value,
+        NetworkType.JVZOO.value,
+    }
 )
 
 # Filtro do IPN de venda nova no payload cru do webhook_inbox, por rede (usado
 # pela reconciliação). DigiStore24 manda transaction_type=payment, que o
-# normalizer traduz pra NEWORDER.
+# normalizer traduz pra NEWORDER. JVZoo: só o IPN v2 (o v1 não é enviado).
 INBOX_NEWORDER_FILTER = {
     NetworkType.BUYGOODS.value: ("action_type", "neworder"),
     NetworkType.DIGISTORE24.value: ("transaction_type", "payment"),
+    NetworkType.JVZOO.value: ("transaction_type", "SALE"),
 }
 
 # clickid do RedTrack: 24 hex (estilo ObjectId, 8 primeiros = timestamp).
@@ -40,19 +45,41 @@ REDTRACK_CLICKID_RE = re.compile(r"^[0-9a-f]{24}$")
 # em 28/09: venda "00:13:43" com InitiateCheckout no RedTrack às 04:12Z).
 BUYGOODS_TZ = ZoneInfo("America/New_York")
 
+# `date` do JVZIPN v2 também vem no horário de Nova York, sem fuso (conferido
+# em 21/12 contra a hora de chegada do IPN: vendas de outubro em UTC-4 e de
+# dezembro em UTC-5).
+JVZOO_TZ = ZoneInfo("America/New_York")
+
 
 def _utc_iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def buygoods_created_at(event: NormalizedEvent) -> Optional[str]:
-    """Data/hora da venda em UTC no formato que o RedTrack aceita (ISO com Z)."""
+def _local_created_at(event: NormalizedEvent, tz: ZoneInfo) -> Optional[str]:
     if not event.event_date or not event.event_time:
         return None
     local = datetime.strptime(
         f"{event.event_date} {event.event_time}", "%Y-%m-%d %H:%M:%S"
-    ).replace(tzinfo=BUYGOODS_TZ)
+    ).replace(tzinfo=tz)
     return _utc_iso(local)
+
+
+def buygoods_created_at(event: NormalizedEvent) -> Optional[str]:
+    """Data/hora da venda em UTC no formato que o RedTrack aceita (ISO com Z)."""
+    return _local_created_at(event, BUYGOODS_TZ)
+
+
+def jvzoo_created_at(event: NormalizedEvent) -> Optional[str]:
+    """
+    Data/hora da venda JVZoo em UTC.
+
+    No JVZIPN v1 o normalizer grava a data em UTC, não em Nova York, e o v1
+    nem traz a comissão do afiliado. Nunca recebemos venda v1, então ela
+    devolve None (linha sai skipped) em vez de ir com horário errado.
+    """
+    if "ctransreceipt" in (event.payload or {}):
+        return None
+    return _local_created_at(event, JVZOO_TZ)
 
 
 def digistore24_created_at(event: NormalizedEvent) -> Optional[str]:
@@ -79,6 +106,7 @@ def digistore24_created_at(event: NormalizedEvent) -> Optional[str]:
 _CREATED_AT_BY_NETWORK = {
     NetworkType.BUYGOODS.value: buygoods_created_at,
     NetworkType.DIGISTORE24.value: digistore24_created_at,
+    NetworkType.JVZOO.value: jvzoo_created_at,
 }
 
 
@@ -108,7 +136,10 @@ def build_conversion_row(event: NormalizedEvent, event_id: Optional[str]) -> dic
       - funnel_stage_fallback: codename não achado em checkouts, e o
         funnel_stage "Purchase" veio do fallback por nome do produto -- pode
         ser um upsell, então não arrisca mandar como front
-      - missing_created_at: sem data da venda (ou, na DigiStore24, sem fuso)
+      - missing_created_at: sem data da venda (ou, na DigiStore24, sem fuso;
+        ou, na JVZoo, IPN v1)
+      - missing_payout: só JVZoo -- a comissão vem do `transactionPayouts`,
+        que pode faltar no IPN; não manda Purchase com payout 0
     """
     payload = event.payload or {}
     click_id = (event.click_id or "").strip() or None
@@ -121,6 +152,11 @@ def build_conversion_row(event: NormalizedEvent, event_id: Optional[str]) -> dic
         skip_reason = "funnel_stage_fallback"
     elif not created_at:
         skip_reason = "missing_created_at"
+    elif (
+        _network_value(event.network) == NetworkType.JVZOO.value
+        and not event.aff_commission
+    ):
+        skip_reason = "missing_payout"
 
     # Formato validado em 28/09: body é uma lista, campaign_id vazio (o
     # RedTrack resolve a campanha pelo clickid), created_at retroativo é
