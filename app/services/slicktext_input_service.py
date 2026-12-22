@@ -56,13 +56,14 @@ from app.services.slicktext_accounts import (
     retry_transport,
     send_with_account_check,
 )
+from app.services.slicktext_rate_limit import limiter_for
 
 MAX_ATTEMPTS = 5
 CLAIM_BATCH_SIZE = 25
 LEASE_MINUTES = 15
 # Envios em paralelo dentro de um lote. Cada lead faz ~3 chamadas externas
-# (Abstract + SlickText criar/buscar + lista); subir com cuidado por causa
-# do rate limit das duas APIs.
+# (Abstract + SlickText criar/buscar + lista). O teto da SlickText (480
+# req/min) é respeitado pelo slicktext_rate_limit; o da Abstract, não.
 SEND_CONCURRENCY = 4
 STALE_PENDING_MINUTES = 5
 LIST_CHECK_TIMEOUT = 10.0
@@ -104,6 +105,7 @@ class RowOutcome:
     status: str
     last_error: Optional[str]
     stop_input: Optional[str] = None  # last_error do input se ele precisar parar
+    count_attempt: bool = True  # 429 não é culpa do lead: não gasta tentativa
 
 
 # --- telefone ---------------------------------------------------------------
@@ -393,6 +395,7 @@ async def send_row(row: dict, event: Optional[dict], dest: Destination) -> RowOu
             int(dest.list_id),
             api_key=dest.account["api_key"],
             brand_id=dest.account["brand_id"],
+            limiter=limiter_for(dest.account["brand_id"]),
         ),
         lambda r: r is SyncResult.ACCOUNT_ERROR,
         dest.account,
@@ -412,6 +415,8 @@ async def send_row(row: dict, event: Optional[dict], dest: Destination) -> RowOu
             return RowOutcome("retry", ERR_SLICKTEXT_API, stop_input=INPUT_ERR_ACCOUNT)
         # conta viva e 401/404 = a lista sumiu da SlickText
         return RowOutcome("failed", ERR_LIST_NOT_FOUND, stop_input=INPUT_ERR_LIST)
+    if result is SyncResult.RATE_LIMITED:
+        return RowOutcome("retry", ERR_SLICKTEXT_API, count_attempt=False)
     # API_ERROR / MISSING_CREDENTIALS
     return RowOutcome("retry", ERR_SLICKTEXT_API)
 
@@ -463,7 +468,7 @@ async def _send_batch(
                     f"[SlickText input] erro no envio {input_id}/{row['event_id']}"
                 )
                 outcome = RowOutcome("retry", ERR_SLICKTEXT_API)
-            attempts = (row.get("attempts") or 0) + 1
+            attempts = (row.get("attempts") or 0) + int(outcome.count_attempt)
             outcome = _final_outcome(outcome, attempts)
             await _update_row(db, row, outcome, attempts)
             if outcome.stop_input and input_id not in stopped:
@@ -507,6 +512,9 @@ async def send_pending_rows(time_budget_seconds: float) -> int:
     roda). Sem isso, um lote começado perto do fim passava do timeout do cron
     e o arq cancelava no meio: lead já enviado ficava sem update até o lease
     vencer e era reenviado (Abstract paga de novo).
+
+    Também para quando a cota da SlickText só volta depois do prazo: a rodada
+    do minuto seguinte continua.
     """
     db = await get_supabase()
     deadline = time.monotonic() + time_budget_seconds
@@ -518,6 +526,15 @@ async def send_pending_rows(time_budget_seconds: float) -> int:
     while True:
         batch_start = time.monotonic()
         if total and batch_start + slowest > deadline:
+            break
+        quota_wait = max(
+            (
+                limiter_for(d.account["brand_id"]).seconds_until_available()
+                for d in destinations.values()
+            ),
+            default=0.0,
+        )
+        if batch_start + quota_wait > deadline:
             break
         rows = await _claim(db)
         if not rows:

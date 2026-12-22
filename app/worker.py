@@ -883,7 +883,7 @@ async def cron_send_slicktext_inputs(ctx):
     """
     Envia a fila slicktext_input_queue em lotes reservados (lease), terminando
     em ~40s por rodada. Um input grande leva várias rodadas. O timeout do cron
-    (120s) é folga pra um lote lento; se uma rodada invadir o minuto seguinte,
+    (240s) é folga pra um lote que espera a cota da SlickText zerar; se uma rodada invadir o minuto seguinte,
     o lease impede as duas de pegarem a mesma linha.
     """
     try:
@@ -940,7 +940,7 @@ class WorkerSettings:
             timeout=240,
         ),
         cron(cron_send_slicktext_abandons, minute=EVERY_MINUTE, timeout=240),
-        cron(cron_send_slicktext_inputs, minute=set(range(60)), timeout=120),
+        cron(cron_send_slicktext_inputs, minute=set(range(60)), timeout=240),
         cron(
             cron_sweep_slicktext_inputs,
             minute={6, 16, 26, 36, 46, 56},

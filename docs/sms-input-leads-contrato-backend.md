@@ -190,6 +190,7 @@ Para cada linha:
 | Região não suportada | `failed` | +1 | `regiao_nao_suportada` |
 | Lista não existe na plataforma | `failed` | +1 | `lista_nao_encontrada` |
 | Erro temporário da API SlickText | `retry` | +1 | `slicktext_api_error` |
+| Limite de requisições da SlickText (429) mesmo após esperar | `retry` | mantém | `slicktext_api_error` |
 | `retry` passou do limite de tentativas | `failed` | mantém | `slicktext_api_error` |
 
 Processar em lotes e respeitar o limite de requisições da Abstract e da SlickText. Um input pode ter dezenas de milhares de linhas.

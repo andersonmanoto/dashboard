@@ -130,7 +130,7 @@ def env(monkeypatch):
         state["abstract_calls"] += 1
         return state["abstract"]
 
-    async def send(payload, _customer, list_id, *, api_key, brand_id):
+    async def send(payload, _customer, list_id, *, api_key, brand_id, limiter=None):
         state["sent"].append((payload, list_id, brand_id))
         return state["result"]
 

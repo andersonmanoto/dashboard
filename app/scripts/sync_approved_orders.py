@@ -49,6 +49,7 @@ from app.services.slicktext_accounts import (
     retry_transport,
     send_with_account_check,
 )
+from app.services.slicktext_rate_limit import RateLimitedError, RateLimiter
 
 SETTINGS = get_settings()
 
@@ -83,6 +84,7 @@ class SyncResult(Enum):
     API_ERROR = auto()
     UNSUPPORTED_REGION = auto()
     OPTED_OUT = auto()  # contato já existe e está unsubscribed (mandou STOP)
+    RATE_LIMITED = auto()  # 429 mesmo após esperar; só com `limiter` (input em lote)
     ACCOUNT_ERROR = auto()  # 401/404: a conta pode ter caído (ver slicktext_accounts.py)
 
 
@@ -288,7 +290,12 @@ async def sync_contact_to_slicktext(
     *,
     api_key: str,
     brand_id: str,
+    limiter: Optional[RateLimiter] = None,
 ) -> SyncResult:
+    """
+    Cria/atualiza o contato e põe na lista. Com `limiter`, cada requisição
+    respeita a cota da SlickText e um 429 é repetido depois da espera.
+    """
     if not api_key or not brand_id:
         logger.error("Credenciais do SlickText não configuradas.")
         return SyncResult.MISSING_CREDENTIALS
@@ -302,13 +309,20 @@ async def sync_contact_to_slicktext(
     mobile_number = payload.get("mobile_number")
     contact_id = None
 
+    async def _request(method, url: str, **kwargs) -> httpx.Response:
+        if limiter is None:
+            return await method(url, **kwargs)
+        return await limiter.request(lambda: method(url, **kwargs))
+
     try:
         async with httpx.AsyncClient(
             headers=headers, timeout=SLICKTEXT_TIMEOUT
         ) as client:
             # 1. Criar
             try:
-                resp_create = await client.post(f"{base_url}/contacts", json=payload)
+                resp_create = await _request(
+                    client.post, f"{base_url}/contacts", json=payload
+                )
                 resp_create.raise_for_status()
                 contact_id = resp_create.json().get("contact_id")
                 logger.info(f"Contato {customer} criado com ID {contact_id}.")
@@ -324,7 +338,8 @@ async def sync_contact_to_slicktext(
                 if is_duplicate:
                     logger.info(f"Contato {mobile_number} já existe. Buscando ID...")
                     try:
-                        resp_search = await client.get(
+                        resp_search = await _request(
+                            client.get,
                             f"{base_url}/contacts",
                             params={"mobile_number": mobile_number},
                         )
@@ -342,7 +357,8 @@ async def sync_contact_to_slicktext(
                                 break
 
                         if contact_id:
-                            resp_update = await client.put(
+                            resp_update = await _request(
+                                client.put,
                                 f"{base_url}/contacts/{contact_id}",
                                 json=payload,
                             )
@@ -379,7 +395,8 @@ async def sync_contact_to_slicktext(
 
             # 2. Lista
             try:
-                resp_list = await client.post(
+                resp_list = await _request(
+                    client.post,
                     f"{base_url}/lists/contacts",
                     json=[{"contact_id": contact_id, "lists": [target_list_id]}],
                 )
@@ -393,6 +410,8 @@ async def sync_contact_to_slicktext(
                 logger.error(f"Erro HTTP ao adicionar na lista: {exc.response.text}")
                 return _status_error_result(exc)
 
+    except RateLimitedError:
+        return SyncResult.RATE_LIMITED
     except httpx.RequestError as exc:
         logger.error(f"Erro de rede SlickText: {exc}")
         return SyncResult.API_ERROR
