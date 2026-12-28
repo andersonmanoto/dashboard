@@ -110,8 +110,38 @@ class RedTrackAPI:
             f"{self.base_url}/conversions",
             params={"api_key": self.api_key},
             headers=self.headers,
-            json=[conversion],
+            # `product` só existe no postback; a API não tem campo pra ele.
+            json=[{k: v for k, v in conversion.items() if k != "product"}],
         )
+
+    @staticmethod
+    async def send_postback(
+        client: httpx.AsyncClient, url: str, conversion: dict
+    ) -> httpx.Response:
+        """Envia UMA conversão pelo postback do RedTrack (GET, sem api_key).
+
+        Diferente da API, aceita o `product` (validado em 28/12: cai no p_sub3,
+        Content ID do Facebook na offer source BuyGoods). O created_at não vai:
+        a conversão fica com a hora do envio. Resposta de sucesso:
+        200 {"status":1,"message":"OK"} -- ver postback_accepted.
+        """
+        params = {
+            "clickid": conversion["clickid"],
+            "type": conversion["type"],
+            "sum": f"{conversion['payout']:.2f}",
+            "product": conversion["product"],
+        }
+        return await client.get(url, params=params)
+
+    @staticmethod
+    def postback_accepted(response: httpx.Response) -> bool:
+        if response.status_code != 200:
+            return False
+        try:
+            body = response.json()
+        except ValueError:
+            return False
+        return isinstance(body, dict) and body.get("status") == 1
 
     async def _get(self, client: httpx.AsyncClient, path: str, **params):
         """GET com a api_key na query (mesmo formato do POST /conversions).

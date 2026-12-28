@@ -18,7 +18,7 @@ CASES = [
         "38",
         "https://buygoods.com/secure/checkout.html?account_id=13985&product_codename=hncg_front_6b_fnn1"
         "&redirect=aHR0cHM6Ly9ob25leWNvZy5jb20vdXAxLTZiLw==&aff_id=38&subid={clickid}"
-        "&subid2={rt_campaign}&utm_campaign={rt_campaign}&subid3={rt_ad}&subid5={sub20}",
+        "&subid2={rt_campaign}&utm_campaign={rt_campaign}&subid3={rt_ad}&subid5={sub20}&subid4={sub13}",
     ),
     (
         "DigiStore24",

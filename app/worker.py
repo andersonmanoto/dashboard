@@ -669,7 +669,8 @@ async def cron_send_sales_bound_leads(ctx):
 async def cron_send_redtrack_conversions(ctx):
     """
     Lê a fila redtrack_conversion_queue (Purchases já montados pelo
-    EventProcessor) e faz o POST /conversions no RedTrack. Mesmo esquema da
+    EventProcessor) e envia ao RedTrack: POST /conversions, ou o postback pras
+    vendas com product das redes de REDTRACK_POSTBACK_NETWORKS (nunca os dois). Mesmo esquema da
     Nuyu: o caminho do webhook só insere na fila, a chamada externa
     acontece só aqui, com retry no próximo tick (até 5 tentativas -> failed).
     """
@@ -697,13 +698,27 @@ async def cron_send_redtrack_conversions(ctx):
             attempts = row.get("attempts", 0)
             conversion = row["payload"]
             try:
-                response = await redtrack.upload_conversion(client, conversion)
-                if response.status_code in (200, 201):
+                # Sem product o postback não ganha nada e perde o created_at:
+                # essas vendas continuam pela API.
+                via_postback = bool(conversion.get("product")) and (
+                    row.get("network") in settings.redtrack_postback_network_set
+                )
+                if via_postback:
+                    response = await redtrack.send_postback(
+                        client, settings.redtrack_postback_url, conversion
+                    )
+                    accepted = redtrack.postback_accepted(response)
+                else:
+                    response = await redtrack.upload_conversion(client, conversion)
+                    accepted = response.status_code in (200, 201)
+                if accepted:
                     await asyncio.to_thread(
                         db_repo.mark_redtrack_conversion_sent, queue_id, response.text
                     )
                     logger.info(
-                        f"Conversão enviada ao RedTrack | order_id={row.get('bg_order_id')} "
+                        f"Conversão enviada ao RedTrack "
+                        f"({'postback' if via_postback else 'API'}) "
+                        f"| order_id={row.get('bg_order_id')} "
                         f"| clickid={conversion.get('clickid')} "
                         f"| payout={conversion.get('payout')} | queue_id={queue_id}"
                     )

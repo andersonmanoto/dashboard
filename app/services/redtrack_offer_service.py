@@ -43,7 +43,7 @@ def _get_offer_source_id(plataforma: str) -> str:
 # Macros do RedTrack — ficam literais na URL, o RedTrack substitui no clique.
 _TRACKING_MACROS = (
     "&subid={clickid}&subid2={rt_campaign}&utm_campaign={rt_campaign}"
-    "&subid3={rt_ad}&subid5={sub20}"
+    "&subid3={rt_ad}&subid5={sub20}&subid4={sub13}"
 )
 
 # PagAmerican só aceita clickid — não usa aff_id nem os demais macros da BuyGoods.
@@ -77,7 +77,7 @@ AFF_PARAM_BY_PLATAFORMA = {
 # Tudo que _build_offer_url acrescenta, por rede. strip_tracking_params tira
 # esses parâmetros de um buylink que já venha com tracking, pra não duplicar.
 _TRACKING_PARAMS_BY_PLATAFORMA = {
-    "buygoods": {"aff_id", "subid", "subid2", "utm_campaign", "subid3", "subid5"},
+    "buygoods": {"aff_id", "subid", "subid2", "utm_campaign", "subid3", "subid5", "subid4"},
     "pagamerican": {"clickid"},
     "jvzoo": {"aid", "tid"},
     "digistore": {"aff", "cid", "sid1", "sid2"},

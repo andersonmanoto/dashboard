@@ -89,6 +89,18 @@ class Settings(BaseSettings):
     # o IPN de afiliado validado com uma venda real. JVZoo fica de fora até os
     # pares (produto, aid) estarem em internal_aff_ids.
     redtrack_conversions_networks: str = "BuyGoods"
+    # Redes que mandam o Purchase pelo postback em vez da API (POST
+    # /conversions) quando a venda tem product (subid4). Só o postback aceita o `product` (Content ID do
+    # Facebook). Vale na hora do envio, inclusive pra linhas já na fila.
+    # Vazio = tudo pela API.
+    redtrack_postback_networks: str = ""
+    redtrack_postback_url: str = "https://f0usr.ttrk.io/postback"
+
+    @property
+    def redtrack_postback_network_set(self) -> frozenset[str]:
+        return frozenset(
+            n.strip() for n in self.redtrack_postback_networks.split(",") if n.strip()
+        )
 
     @property
     def redtrack_conversions_network_set(self) -> frozenset[str]:

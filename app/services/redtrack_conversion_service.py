@@ -1,5 +1,6 @@
 """
-Monta as conversões que vão pra API do RedTrack (POST /conversions).
+Monta as conversões que vão pro RedTrack (API POST /conversions ou postback,
+conforme REDTRACK_POSTBACK_NETWORKS).
 
 Por enquanto só vendas de front (Purchase) de pares (produto, aff_id)
 cadastrados em internal_aff_ids -- upsells/downsells não são enviados. Redes
@@ -127,6 +128,20 @@ def conversion_created_at(event: NormalizedEvent) -> Optional[str]:
     return fn(event) if fn else None
 
 
+def buygoods_product(event: NormalizedEvent) -> Optional[str]:
+    """
+    subid4 da BuyGoods: Content ID do produto no catálogo do Facebook. Só vai
+    pro RedTrack quando o envio é por postback. Vazio, ou macro que ninguém
+    substituiu ("{sub13}"), devolve None e a venda vai pela API, sem o campo.
+    """
+    if _network_value(event.network) != NetworkType.BUYGOODS.value:
+        return None
+    value = str((event.payload or {}).get("subid4") or "").strip()
+    if not value or "{" in value:
+        return None
+    return value
+
+
 def build_conversion_row(event: NormalizedEvent, event_id: Optional[str]) -> dict:
     """
     Monta a linha da fila pra um Purchase de afiliado interno já validado.
@@ -168,6 +183,10 @@ def build_conversion_row(event: NormalizedEvent, event_id: Optional[str]) -> dic
         "payout": round(event.aff_commission or 0.0, 2),
         "created_at": created_at,
     }
+
+    product = buygoods_product(event)
+    if product:
+        conversion["product"] = product
 
     return {
         "event_id": event_id,
