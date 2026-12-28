@@ -10,10 +10,32 @@ import httpx
 import pytest
 
 from app import worker
+from app.repositories.database import DatabaseRepository
 from services.redtrack_conversion_service import build_conversion_row
 from tests.test_redtrack_conversions import _event
 
 OK = {"status": 1, "message": "OK"}
+
+
+class FakeClient:
+    def __init__(self, row):
+        self.row = row
+
+    def table(self, _):
+        return self
+
+    def select(self, columns):
+        self.columns = [c.strip() for c in columns.split(",")]
+        return self
+
+    def eq(self, *_):
+        return self
+
+    order = limit = eq
+
+    def execute(self):
+        row = {"attempts": 0, **self.row}
+        return SimpleNamespace(data=[{c: row[c] for c in self.columns}])
 
 
 class FakeDB:
@@ -21,7 +43,10 @@ class FakeDB:
         self.row, self.sent, self.failed = row, [], []
 
     def fetch_pending_redtrack_conversions(self, limit):
-        return [self.row]
+        # Passa pelo select real: só devolve as colunas que o repositório pede.
+        repo = DatabaseRepository.__new__(DatabaseRepository)
+        repo.client = FakeClient(self.row)
+        return repo.fetch_pending_redtrack_conversions(limit)
 
     def mark_redtrack_conversion_sent(self, queue_id, text):
         self.sent.append(queue_id)

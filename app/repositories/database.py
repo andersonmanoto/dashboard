@@ -1605,7 +1605,7 @@ class DatabaseRepository:
         try:
             response = (
                 self.client.table("redtrack_conversion_queue")
-                .select("id, bg_order_id, payload, attempts")
+                .select("id, network, bg_order_id, payload, attempts")
                 .eq("status", "pending")
                 .order("created_at")
                 .limit(limit)
