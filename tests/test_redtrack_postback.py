@@ -93,6 +93,7 @@ def test_postback_leva_product(monkeypatch):
         "type": "Purchase",
         "sum": "240.00",
         "product": "h126t6w6ll",
+        "product13": "h126t6w6ll",
     }
     assert db.sent == ["q1"]
 

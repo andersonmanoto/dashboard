@@ -130,6 +130,9 @@ class RedTrackAPI:
             "type": conversion["type"],
             "sum": f"{conversion['payout']:.2f}",
             "product": conversion["product"],
+            # Mesmo valor na convSub13 (alias da posição 13 na offer source
+            # BuyGoods); o `product` acima é a convSub3.
+            "product13": conversion["product"],
         }
         return await client.get(url, params=params)
 
